@@ -1,0 +1,15 @@
+:root {
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+  color: #e6edf5;
+  background: #101c2a;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+body {
+  margin: 0;
+  min-width: 20rem;
+}
+* {
+  box-sizing: border-box;
+}

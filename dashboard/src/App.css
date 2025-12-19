@@ -1,0 +1,21 @@
+main {
+  max-width: 48rem;
+  margin: 10vh auto;
+  padding: 2rem;
+}
+.eyebrow {
+  color: #8fd3ec;
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+}
+h1 {
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  line-height: 1.1;
+}
+section {
+  margin-top: 2.5rem;
+  border-top: 1px solid #364b60;
+}
+li {
+  margin-block: 0.6rem;
+}
