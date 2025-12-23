@@ -15,10 +15,11 @@ def main() -> None:
         )
 
     result = run("--steps", "3", "--step-us", "7")
-    expected = [
-        {"tick": tick, "simulation_time_us": tick * 7} for tick in range(1, 4)
-    ]
-    if result.returncode or [json.loads(x) for x in result.stdout.splitlines()] != expected:
+    expected = [{"tick": tick, "simulation_time_us": tick * 7} for tick in range(1, 4)]
+    if (
+        result.returncode
+        or [json.loads(x) for x in result.stdout.splitlines()] != expected
+    ):
         raise RuntimeError(f"Unexpected diagnostics: {result}")
     if run("--steps", "3", "--step-us", "7").stdout != result.stdout:
         raise RuntimeError("Diagnostics were not deterministic")
@@ -44,7 +45,9 @@ def main() -> None:
         failure = run(*arguments)
         if failure.returncode != 2 or failure.stdout or not failure.stderr:
             raise RuntimeError(f"Invalid arguments not rejected safely: {arguments}")
-    print(f"Simulator CLI passed: diagnostics, determinism, help, {len(invalid)} failures")
+    print(
+        f"Simulator CLI passed: diagnostics, determinism, help, {len(invalid)} failures"
+    )
 
 
 if __name__ == "__main__":

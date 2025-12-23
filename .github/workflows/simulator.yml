@@ -1,0 +1,29 @@
+name: Simulator
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        preset: [debug, release, sanitized]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install system build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y g++ cmake ninja-build libgtest-dev clang-format
+      - name: Format
+        run: find simulator -type f \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 clang-format --dry-run --Werror
+      - name: Configure
+        run: cmake --preset "${{ matrix.preset }}"
+      - name: Build
+        run: cmake --build --preset "${{ matrix.preset }}"
+      - name: Unit tests
+        run: ctest --preset "${{ matrix.preset }}"
+      - name: Executable contract
+        run: python3 scripts/check_simulator_cli.py "build/${{ matrix.preset }}/simulator/aegis-simulator"
