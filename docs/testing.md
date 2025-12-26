@@ -20,10 +20,10 @@ the actual simulator; synthetic fixtures remain useful for targeted UI cases.
 See development setup for installation. From the repository root:
 
 ```bash
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
-python scripts/check_simulator_cli.py /tmp/aegis-build-debug/aegis-simulator
+cmake --preset debug -B /tmp/aegis-build-debug
+cmake --build /tmp/aegis-build-debug --parallel 2
+ctest --test-dir /tmp/aegis-build-debug --output-on-failure
+python scripts/check_simulator_cli.py /tmp/aegis-build-debug/simulator/aegis-simulator
 python -m ruff check ground_station scripts
 python -m ruff format --check ground_station scripts
 python -m mypy ground_station/src
@@ -41,6 +41,11 @@ scanner; a content/history scan is also required before publication.
 Run `npm ci`, `npm run check`, and `npm run build` in `dashboard/`. The starter has
 no operator behavior yet, so no placeholder component tests claim such coverage.
 CI repeats C++/Python/dashboard checks. Remote CI is unverified until actually run.
+
+For the installed Python checks together, run
+`ground_station/.venv/Scripts/python.exe scripts/run_checks.py` on Windows.
+Add `--dashboard` to include its checks; from a Linux Python environment with the
+tools installed, `--build-dir /tmp/aegis-build-debug` also verifies C++.
 
 ## Later measurements
 
