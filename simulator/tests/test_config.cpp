@@ -100,3 +100,44 @@ TEST(Mode, RoundTripsKnownNamesAndRejectsUnknown) {
     }
     EXPECT_THROW(static_cast<void>(parse_mode("unknown")), std::invalid_argument);
 }
+
+TEST(Config, RejectsNonfiniteValuesForEveryPhysicalAndAttitudeParameter) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const auto member :
+         {&BatteryConfig::capacity_wh, &BatteryConfig::initial_percent,
+          &BatteryConfig::charge_efficiency, &BatteryConfig::discharge_efficiency,
+          &BatteryConfig::max_charge_w, &BatteryConfig::max_discharge_w}) {
+        Config c;
+        c.battery.*member = nan;
+        EXPECT_THROW(c.validate(), std::invalid_argument);
+    }
+    for (const auto member :
+         {&PowerConfig::irradiance_w_m2, &PowerConfig::panel_area_m2,
+          &PowerConfig::panel_efficiency, &PowerConfig::calibration_variation,
+          &PowerConfig::safe_load_w, &PowerConfig::nominal_load_w, &PowerConfig::science_load_w}) {
+        Config c;
+        c.power.*member = nan;
+        EXPECT_THROW(c.validate(), std::invalid_argument);
+    }
+    for (const auto member :
+         {&ThermalConfig::initial_k, &ThermalConfig::capacity_j_k, &ThermalConfig::absorptivity,
+          &ThermalConfig::sun_area_m2, &ThermalConfig::radiator_area_m2, &ThermalConfig::emissivity,
+          &ThermalConfig::sink_k, &ThermalConfig::background_w,
+          &ThermalConfig::internal_heat_fraction}) {
+        Config c;
+        c.thermal.*member = nan;
+        EXPECT_THROW(c.validate(), std::invalid_argument);
+    }
+    for (const auto member :
+         {&OrbitConfig::altitude_km, &OrbitConfig::inclination_deg,
+          &OrbitConfig::ascending_node_deg, &OrbitConfig::initial_anomaly_deg}) {
+        Config c;
+        c.orbit.*member = nan;
+        EXPECT_THROW(c.validate(), std::invalid_argument);
+    }
+    for (const auto member : {&Quaternion::w, &Quaternion::x, &Quaternion::y, &Quaternion::z}) {
+        Config c;
+        c.attitude.*member = nan;
+        EXPECT_THROW(c.validate(), std::invalid_argument);
+    }
+}

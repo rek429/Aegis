@@ -17,8 +17,9 @@ double orbital_period_s(const simulation::OrbitConfig &config) {
 }
 
 bool in_earth_shadow(simulation::Vector3 r) {
+    const double radius = std::hypot(r.x, r.y, r.z);
     if (!std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(r.z) ||
-        std::hypot(r.x, r.y, r.z) <= earth_radius_km) {
+        !std::isfinite(radius) || radius <= earth_radius_km) {
         throw std::invalid_argument("eclipse position must be finite and outside Earth");
     }
     // Sun fixed along inertial +X: Earth's shadow is a cylinder extending along -X.
