@@ -162,3 +162,54 @@ TEST(Thermal, RejectsInvalidNumbersAndExcessTemperatureRatherThanClipping) {
     c.emissivity = 0;
     EXPECT_THROW(static_cast<void>(step_temperature_k(c, 999, 100, 0, 1)), std::runtime_error);
 }
+
+TEST(Battery, EnergyAndBusBalancesHoldAcrossSaturationAndZeroLoad) {
+    BatteryConfig c;
+    for (const double energy : {0.0, 0.001, 50.0, 99.999, 100.0}) {
+        for (const double solar : {0.0, 0.01, 20.0, 100.0}) {
+            for (const double load : {0.0, 20.0, 100.0}) {
+                for (const double dt : {0.0, 1.0, 3600.0}) {
+                    const auto state = step_battery(c, energy, solar, load, dt);
+                    const double energy_delta =
+                        state.battery_power_w > 0
+                            ? -state.battery_power_w * dt / (3600 * c.discharge_efficiency)
+                            : -state.battery_power_w * dt * c.charge_efficiency / 3600;
+                    EXPECT_NEAR(state.battery_energy_wh, energy + energy_delta, 1e-10);
+                    EXPECT_NEAR(solar + state.battery_power_w,
+                                state.supplied_power_w + state.curtailed_power_w, 1e-10);
+                    EXPECT_NEAR(load, state.supplied_power_w + state.unserved_power_w, 1e-10);
+                    EXPECT_GE(state.battery_energy_wh, 0);
+                    EXPECT_LE(state.battery_energy_wh, c.capacity_wh);
+                }
+            }
+        }
+    }
+}
+
+TEST(Solar, ZeroAreaAndEfficiencyProduceNoGeneration) {
+    PowerConfig c;
+    c.panel_area_m2 = 0;
+    EXPECT_EQ(solar_power_w(c, {}, false), 0);
+    c = PowerConfig{};
+    c.panel_efficiency = 0;
+    EXPECT_EQ(solar_power_w(c, {}, false), 0);
+}
+
+TEST(Thermal, PreservesNoHeatNoRadiationAndRefinesWithSmallerSteps) {
+    ThermalConfig c;
+    c.emissivity = 0;
+    c.background_w = 0;
+    c.internal_heat_fraction = 0;
+    EXPECT_NEAR(step_temperature_k(c, 3, 0, 0, 1000), 3, 1e-12);
+    EXPECT_NEAR(step_temperature_k(c, 1000, 0, 0, 1000), 1000, 1e-12);
+    c = ThermalConfig{};
+    double coarse = 300;
+    double fine = 300;
+    for (int i = 0; i < 100; ++i) {
+        coarse = step_temperature_k(c, coarse, 50, 20, 1);
+        for (int j = 0; j < 10; ++j) {
+            fine = step_temperature_k(c, fine, 50, 20, 0.1);
+        }
+    }
+    EXPECT_NEAR(coarse, fine, 0.001);
+}

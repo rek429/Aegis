@@ -154,3 +154,45 @@ TEST(Spacecraft, ModelFailureDoesNotPartiallyAdvanceClockStateOrSequence) {
     EXPECT_EQ(craft.state().electrical.battery_energy_wh, before.electrical.battery_energy_wh);
     EXPECT_EQ(craft.state().temperature_k, before.temperature_k);
 }
+
+TEST(Spacecraft, ModeEntryThresholdsRejectColdHotAndInsufficientEnergy) {
+    Config c;
+    c.initial_mode = Mode::safe;
+    for (const auto temperature : {250.0, 350.0}) {
+        c.thermal.initial_k = temperature;
+        Spacecraft craft(c);
+        EXPECT_THROW(craft.set_mode(Mode::nominal), std::invalid_argument);
+    }
+    c = Config{};
+    c.battery.initial_percent = 25;
+    Spacecraft low(c);
+    EXPECT_THROW(low.set_mode(Mode::science), std::invalid_argument);
+    EXPECT_EQ(low.state().mode, Mode::nominal);
+    c.battery.initial_percent = 30;
+    c.thermal.initial_k = 273.15;
+    Spacecraft boundary(c);
+    EXPECT_NO_THROW(boundary.set_mode(Mode::science));
+    EXPECT_NO_THROW(boundary.set_mode(Mode::safe));
+    c.initial_mode = Mode::safe;
+    c.battery.initial_percent = 20;
+    c.thermal.initial_k = 263.15;
+    EXPECT_NO_THROW(Spacecraft{c}.set_mode(Mode::nominal));
+}
+
+TEST(Spacecraft, SmallerPhysicsStepsAgreeWithinDocumentedThermalTolerance) {
+    Config c;
+    c.step_us = 1'000'000;
+    Spacecraft coarse(c);
+    c.step_us = 100'000;
+    Spacecraft fine(c);
+    for (int i = 0; i < 600; ++i) {
+        static_cast<void>(coarse.advance());
+        for (int j = 0; j < 10; ++j) {
+            static_cast<void>(fine.advance());
+        }
+    }
+    EXPECT_NEAR(coarse.state().temperature_k, fine.state().temperature_k, 0.001);
+    EXPECT_NEAR(coarse.state().electrical.battery_energy_wh,
+                fine.state().electrical.battery_energy_wh, 1e-9);
+    EXPECT_NEAR(coarse.state().orbit.position_eci_km.x, fine.state().orbit.position_eci_km.x, 1e-9);
+}
