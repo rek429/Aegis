@@ -13,12 +13,12 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_library(aegis_simulation src/clock.cpp src/config.cpp src/state.cpp
-    src/orbit.cpp src/power.cpp src/thermal.cpp src/spacecraft.cpp)
+    src/orbit.cpp src/power.cpp src/thermal.cpp src/spacecraft.cpp src/telemetry.cpp)
 target_include_directories(aegis_simulation PUBLIC include)
 target_link_libraries(aegis_simulation PUBLIC aegis_build_options)
 set_target_properties(aegis_simulation PROPERTIES CXX_EXTENSIONS OFF)
 
-add_executable(aegis-simulator src/main.cpp)
+add_executable(aegis-simulator src/main.cpp src/spacecraft_cli.cpp)
 target_link_libraries(aegis-simulator PRIVATE aegis_simulation)
 set_target_properties(aegis-simulator PROPERTIES CXX_EXTENSIONS OFF)
 
@@ -38,4 +38,7 @@ if(BUILD_TESTING)
     add_executable(spacecraft_tests tests/test_spacecraft.cpp)
     target_link_libraries(spacecraft_tests PRIVATE aegis_simulation GTest::gtest_main)
     gtest_discover_tests(spacecraft_tests)
+    add_executable(telemetry_tests tests/test_telemetry.cpp)
+    target_link_libraries(telemetry_tests PRIVATE aegis_simulation GTest::gtest_main)
+    gtest_discover_tests(telemetry_tests)
 endif()

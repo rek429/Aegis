@@ -1,4 +1,5 @@
 #include "aegis/simulation/clock.hpp"
+#include "aegis/simulation/telemetry.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -21,12 +22,16 @@ std::int64_t parse_positive(std::string_view text) {
 void usage() {
     std::cout << "Usage: aegis-simulator [--steps N] [--step-us N]\n"
                  "Advances a deterministic clock; emits one JSON diagnostic per step.\n"
-                 "Steps: 1..10000. No networking or spacecraft physics yet.\n";
+                 "Steps: 1..10000. Diagnostic clock only; no physics in this mode.\n";
+    std::cout << "For the spacecraft models: aegis-simulator --simulate --help\n";
 }
 } // namespace
 
 int main(int argc, char *argv[]) {
     try {
+        if (argc > 1 && std::string_view(argv[1]) == "--simulate") {
+            return aegis::simulation::run_spacecraft_cli(argc - 1, argv + 1);
+        }
         std::int64_t steps = 5;
         std::int64_t step_us = 1'000'000;
         bool seen_steps = false;
