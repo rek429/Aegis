@@ -26,4 +26,6 @@ jobs:
       - name: Unit tests
         run: ctest --preset "${{ matrix.preset }}"
       - name: Executable contract
-        run: python3 scripts/check_simulator_cli.py "build/${{ matrix.preset }}/simulator/aegis-simulator"
+        run: |
+          python3 scripts/check_simulator_cli.py "build/${{ matrix.preset }}/simulator/aegis-simulator"
+          python3 scripts/check_spacecraft_cli.py "build/${{ matrix.preset }}/simulator/aegis-simulator"

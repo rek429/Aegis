@@ -39,6 +39,11 @@ def main() -> None:
                 "scripts/check_simulator_cli.py",
                 str(build / "simulator" / "aegis-simulator"),
             ],
+            [
+                sys.executable,
+                "scripts/check_spacecraft_cli.py",
+                str(build / "simulator" / "aegis-simulator"),
+            ],
         ]
     for command in commands:
         subprocess.run(command, cwd=ROOT, check=True, timeout=300)
