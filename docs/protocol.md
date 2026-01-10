@@ -1,7 +1,8 @@
 # AEGIS protocol v1 — design contract
 
-This specifies planned networking behavior. The Phase 1 executable emits local
-clock diagnostics only; those diagnostics are not protocol frames.
+This specifies planned networking behavior. The executable supports both local
+clock diagnostics and model-derived simulation JSONL. Neither output is a framed
+network message yet; [simulation](simulation.md) documents the current payload.
 
 ## Transport and parsing
 

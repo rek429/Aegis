@@ -1,7 +1,9 @@
 # Architecture
 
 The target system separates simulation, telemetry collection, and operator access.
-Only the foundation described in the README is currently implemented.
+The standalone simulation and build foundations described in the README are
+implemented. The network, collector, database integration and operator workflows
+in this target diagram remain future work.
 
 ```mermaid
 flowchart LR

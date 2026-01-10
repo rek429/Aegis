@@ -24,6 +24,7 @@ cmake --preset debug -B /tmp/aegis-build-debug
 cmake --build /tmp/aegis-build-debug --parallel 2
 ctest --test-dir /tmp/aegis-build-debug --output-on-failure
 python scripts/check_simulator_cli.py /tmp/aegis-build-debug/simulator/aegis-simulator
+python scripts/check_spacecraft_cli.py /tmp/aegis-build-debug/simulator/aegis-simulator
 python -m ruff check ground_station scripts
 python -m ruff format --check ground_station scripts
 python -m mypy ground_station/src
@@ -34,6 +35,11 @@ python scripts/check_repository.py
 The CLI test checks exact diagnostic output and rejection of malformed, zero,
 negative, excessive and overflowing inputs. Unit tests cover clock invariants,
 accumulation, reset, and overflow without relying on release-disabled assertions.
+The spacecraft CLI check parses strict JSON, verifies 600 generated samples,
+replays identical seeds, changes the panel calibration seed, compares 1/10 Hz
+physics endpoints, and exercises a complete orbit and eclipse scenario. C++ tests
+cover model equations, energy conservation, bounds, thermal step refinement,
+attitude, mode guards, and rollback on failed model advancement.
 The repository check prevents tracked environments, planning, secrets by filename,
 and build outputs, and validates local Markdown links. It is not a secret-content
 scanner; a content/history scan is also required before publication.
