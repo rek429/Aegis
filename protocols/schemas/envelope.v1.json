@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.local/protocol/v1/envelope.v1.json",
+  "type": "object",
+  "properties": {
+    "protocol_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "message_type": {
+      "type": "string",
+      "enum": [
+        "hello",
+        "hello_ack",
+        "telemetry",
+        "heartbeat",
+        "command",
+        "command_ack",
+        "error"
+      ]
+    },
+    "spacecraft_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$",
+      "maxLength": 32
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "spacecraft",
+        "ground"
+      ]
+    },
+    "boot_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "maxLength": 36
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sent_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,6})?Z$",
+      "maxLength": 27
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "protocol_version",
+    "message_type",
+    "spacecraft_id",
+    "source",
+    "boot_id",
+    "sequence",
+    "sent_at",
+    "payload"
+  ],
+  "additionalProperties": false
+}

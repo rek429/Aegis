@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.local/protocol/v1/telemetry-payload.v1.json",
+  "type": "object",
+  "properties": {
+    "telemetry_sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "simulation_time_us": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 31536000000000
+    },
+    "telemetry_rate_hz": {
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        4,
+        5,
+        8,
+        10,
+        16,
+        20,
+        25,
+        32,
+        40,
+        50,
+        64,
+        80,
+        100
+      ]
+    },
+    "battery_energy_wh": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "battery_percent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "solar_power_w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "load_power_w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "supplied_power_w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "battery_power_w": {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000
+    },
+    "unserved_power_w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "curtailed_power_w": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "bus_voltage_v": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 12.6000000001
+    },
+    "temperature_c": {
+      "type": "number",
+      "minimum": -270.15,
+      "maximum": 726.85
+    },
+    "altitude_km": {
+      "type": "number",
+      "minimum": 100,
+      "maximum": 2000
+    },
+    "latitude_deg": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "longitude_deg": {
+      "type": "number",
+      "minimum": -180,
+      "exclusiveMaximum": 180
+    },
+    "eclipsed": {
+      "type": "boolean"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "safe",
+        "nominal",
+        "science"
+      ]
+    },
+    "position_eci_km": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "y": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
+        "z": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "attitude": {
+      "type": "object",
+      "properties": {
+        "w": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "x": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "z": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "w",
+        "x",
+        "y",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "fault_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "low_battery",
+          "power_deficit",
+          "temperature_outside_nominal"
+        ]
+      },
+      "maxItems": 3,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "telemetry_sequence",
+    "simulation_time_us",
+    "telemetry_rate_hz",
+    "battery_energy_wh",
+    "battery_percent",
+    "solar_power_w",
+    "load_power_w",
+    "supplied_power_w",
+    "battery_power_w",
+    "unserved_power_w",
+    "curtailed_power_w",
+    "bus_voltage_v",
+    "temperature_c",
+    "altitude_km",
+    "latitude_deg",
+    "longitude_deg",
+    "eclipsed",
+    "mode",
+    "position_eci_km",
+    "attitude",
+    "fault_flags"
+  ],
+  "additionalProperties": false
+}

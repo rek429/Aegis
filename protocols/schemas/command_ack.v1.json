@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.local/protocol/v1/command_ack.v1.json",
+  "allOf": [
+    {
+      "$ref": "envelope.v1.json"
+    },
+    {
+      "properties": {
+        "message_type": {
+          "const": "command_ack"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "command_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "spacecraft_boot_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "applied",
+                "rejected"
+              ]
+            },
+            "reason_code": {
+              "enum": [
+                null,
+                "unsupported",
+                "expired",
+                "invalid_arguments",
+                "wrong_boot",
+                "not_authorized",
+                "busy"
+              ]
+            },
+            "result": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "safe",
+                        "nominal",
+                        "science"
+                      ]
+                    },
+                    "telemetry_rate_hz": {
+                      "type": "integer",
+                      "enum": [
+                        1,
+                        2,
+                        4,
+                        5,
+                        8,
+                        10,
+                        16,
+                        20,
+                        25,
+                        32,
+                        40,
+                        50,
+                        64,
+                        80,
+                        100
+                      ]
+                    },
+                    "fault_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                {
+                  "$ref": "telemetry-payload.v1.json"
+                }
+              ]
+            }
+          },
+          "required": [
+            "command_id",
+            "spacecraft_boot_id",
+            "status",
+            "reason_code",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        "source": {
+          "const": "spacecraft"
+        }
+      }
+    }
+  ]
+}

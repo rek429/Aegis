@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.local/protocol/v1/hello_ack.v1.json",
+  "allOf": [
+    {
+      "$ref": "envelope.v1.json"
+    },
+    {
+      "properties": {
+        "message_type": {
+          "const": "hello_ack"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean",
+              "const": true
+            },
+            "spacecraft_boot_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "maxLength": 36
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "telemetry-v1",
+                  "heartbeat-v1"
+                ]
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "accepted",
+            "spacecraft_boot_id",
+            "capabilities"
+          ],
+          "additionalProperties": false
+        },
+        "source": {
+          "const": "ground"
+        }
+      }
+    }
+  ]
+}

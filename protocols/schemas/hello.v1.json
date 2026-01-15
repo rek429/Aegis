@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.local/protocol/v1/hello.v1.json",
+  "allOf": [
+    {
+      "$ref": "envelope.v1.json"
+    },
+    {
+      "properties": {
+        "message_type": {
+          "const": "hello"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{32,128}$",
+              "minLength": 32,
+              "maxLength": 128
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "telemetry-v1",
+                  "heartbeat-v1"
+                ]
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "token",
+            "capabilities"
+          ],
+          "additionalProperties": false
+        },
+        "source": {
+          "const": "spacecraft"
+        }
+      }
+    }
+  ]
+}

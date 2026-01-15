@@ -1,0 +1,137 @@
+[
+  {
+    "protocol_version": 1,
+    "message_type": "hello",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "spacecraft",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "token": "synthetic-conformance-token-00000000",
+      "capabilities": [
+        "telemetry-v1",
+        "heartbeat-v1"
+      ]
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "hello_ack",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "ground",
+    "boot_id": "22222222-2222-4222-8222-222222222222",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "accepted": true,
+      "spacecraft_boot_id": "11111111-1111-4111-8111-111111111111",
+      "capabilities": [
+        "telemetry-v1",
+        "heartbeat-v1"
+      ]
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "telemetry",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "spacecraft",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "battery_energy_wh": 80.0,
+      "battery_percent": 80.0,
+      "solar_power_w": 0.0,
+      "load_power_w": 0.0,
+      "supplied_power_w": 0.0,
+      "battery_power_w": 0.0,
+      "unserved_power_w": 0.0,
+      "curtailed_power_w": 0.0,
+      "bus_voltage_v": 0.0,
+      "telemetry_sequence": 1,
+      "simulation_time_us": 1000000,
+      "telemetry_rate_hz": 1,
+      "temperature_c": 20.0,
+      "altitude_km": 410.0,
+      "latitude_deg": 0.0,
+      "longitude_deg": 0.0,
+      "eclipsed": false,
+      "mode": "safe",
+      "position_eci_km": {
+        "x": 6788.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "attitude": {
+        "w": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "fault_flags": []
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "heartbeat",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "spacecraft",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "last_telemetry_sequence": 1,
+      "dropped_telemetry": 0
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "command",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "ground",
+    "boot_id": "22222222-2222-4222-8222-222222222222",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "command_id": "22222222-2222-4222-8222-222222222222",
+      "target_boot_id": "11111111-1111-4111-8111-111111111111",
+      "expires_at": "2026-11-21T23:00:30Z",
+      "name": "set_mode",
+      "arguments": {
+        "mode": "safe"
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "command_ack",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "spacecraft",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "command_id": "22222222-2222-4222-8222-222222222222",
+      "spacecraft_boot_id": "11111111-1111-4111-8111-111111111111",
+      "status": "applied",
+      "reason_code": null,
+      "result": {
+        "mode": "safe"
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "message_type": "error",
+    "spacecraft_id": "AEGIS-SAT-001",
+    "source": "spacecraft",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "sequence": 1,
+    "sent_at": "2026-11-21T23:00:00Z",
+    "payload": {
+      "code": "protocol_violation"
+    }
+  }
+]
