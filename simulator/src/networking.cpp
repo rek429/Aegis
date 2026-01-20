@@ -1,0 +1,386 @@
+#include "aegis/networking/client.hpp"
+#include "aegis/simulation/spacecraft.hpp"
+#include "aegis/simulation/telemetry.hpp"
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <deque>
+#include <fcntl.h>
+#include <iostream>
+#include <mutex>
+#include <netinet/in.h>
+#include <poll.h>
+#include <random>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
+
+namespace aegis::networking {
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+using protocol::Error;
+using protocol::Json;
+std::atomic_bool interrupted{false};
+static_assert(std::atomic_bool::is_always_lock_free);
+
+class Socket {
+  public:
+    explicit Socket(int fd) : fd_(fd) {}
+    ~Socket() {
+        if (fd_ >= 0) {
+            ::close(fd_);
+        }
+    }
+    Socket(const Socket &) = delete;
+    Socket &operator=(const Socket &) = delete;
+    [[nodiscard]] int fd() const { return fd_; }
+
+  private:
+    int fd_;
+};
+
+void ready(int fd, short events, Deadline deadline, const Cancelled &cancelled) {
+    while (true) {
+        if (cancelled()) {
+            throw Error("cancelled");
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining <= 0ms) {
+            throw Error("io_timeout");
+        }
+        pollfd descriptor{fd, events, 0};
+        const int wait = static_cast<int>(std::min(remaining, 100ms).count());
+        const auto result = ::poll(&descriptor, 1, wait);
+        if (result < 0 && errno == EINTR) {
+            continue;
+        }
+        if (result < 0) {
+            throw Error("poll_failed");
+        }
+        if (result > 0) {
+            return;
+        } // recv/send/SO_ERROR resolves HUP/ERR without spinning.
+    }
+}
+
+std::vector<std::uint8_t> read_exact(int fd, std::size_t size, Deadline deadline,
+                                     const Cancelled &cancelled) {
+    std::vector<std::uint8_t> bytes(size);
+    std::size_t offset = 0;
+    while (offset < size) {
+        ready(fd, POLLIN, deadline, cancelled);
+        const auto count = ::recv(fd, bytes.data() + offset, size - offset, 0);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+        if (count <= 0) {
+            throw Error("connection_closed");
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+    return bytes;
+}
+
+int connect_fd(const Options &options, Deadline deadline, const Cancelled &cancelled) {
+    sockaddr_storage address{};
+    socklen_t length{};
+    int family{};
+    auto *v4 = reinterpret_cast<sockaddr_in *>(&address);
+    auto *v6 = reinterpret_cast<sockaddr_in6 *>(&address);
+    if (::inet_pton(AF_INET, options.host.c_str(), &v4->sin_addr) == 1 &&
+        (ntohl(v4->sin_addr.s_addr) >> 24U) == 127U) {
+        family = AF_INET;
+        v4->sin_family = AF_INET;
+        v4->sin_port = htons(options.port);
+        length = sizeof(sockaddr_in);
+    } else if (::inet_pton(AF_INET6, options.host.c_str(), &v6->sin6_addr) == 1 &&
+               IN6_IS_ADDR_LOOPBACK(&v6->sin6_addr)) {
+        family = AF_INET6;
+        v6->sin6_family = AF_INET6;
+        v6->sin6_port = htons(options.port);
+        length = sizeof(sockaddr_in6);
+    } else {
+        throw Error("client_requires_numeric_loopback");
+    }
+    const int fd = ::socket(family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        throw Error("socket_failed");
+    }
+    try {
+        const int buffer = 32'768;
+        if (::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buffer, sizeof(buffer)) < 0 ||
+            ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buffer, sizeof(buffer)) < 0) {
+            throw Error("socket_buffer_failed");
+        }
+        if (::connect(fd, reinterpret_cast<sockaddr *>(&address), length) < 0 &&
+            errno != EINPROGRESS) {
+            throw Error("connect_failed");
+        }
+        ready(fd, POLLOUT, deadline, cancelled);
+        int error{};
+        socklen_t size = sizeof(error);
+        if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) < 0 || error != 0) {
+            throw Error("connect_failed");
+        }
+        return fd;
+    } catch (...) {
+        ::close(fd);
+        throw;
+    }
+}
+
+struct Queue {
+    std::mutex mutex;
+    std::deque<simulation::Telemetry> data;
+    std::atomic<std::uint64_t> generated{};
+    std::atomic<std::uint64_t> dropped{};
+    std::atomic_bool done{false};
+    std::atomic_bool failed{false};
+    std::exception_ptr error;
+    Deadline finished{};
+};
+
+void diagnostic(const Json &value) { std::cerr << value.dump() << '\n'; }
+} // namespace
+
+void write_all(int fd, std::span<const std::uint8_t> bytes, Deadline deadline,
+               const Cancelled &cancelled) {
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        ready(fd, POLLOUT, deadline, cancelled);
+        const auto count = ::send(fd, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+        if (count <= 0) {
+            throw Error("connection_closed");
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+}
+
+std::string read_frame(int fd, Deadline deadline, const Cancelled &cancelled) {
+    const auto header = read_exact(fd, 4, deadline, cancelled);
+    std::uint32_t size = 0;
+    for (const auto byte : header) {
+        size = (size << 8U) | byte;
+    }
+    if (size == 0 || size > protocol::max_payload) {
+        throw Error("invalid_length");
+    }
+    const auto bytes = read_exact(fd, size, deadline, cancelled);
+    return {bytes.begin(), bytes.end()};
+}
+
+int stream(const Options &options) {
+    options.simulation.validate();
+    if (options.port < 1024 || options.queue_capacity == 0 || options.queue_capacity > 256 ||
+        options.samples > 1'000'000) {
+        throw Error("invalid_stream_options");
+    }
+    // Reject invalid destinations and credentials before starting physics or retries.
+    in_addr a4{};
+    in6_addr a6{};
+    const bool local =
+        (::inet_pton(AF_INET, options.host.c_str(), &a4) == 1 &&
+         (ntohl(a4.s_addr) >> 24U) == 127U) ||
+        (::inet_pton(AF_INET6, options.host.c_str(), &a6) == 1 && IN6_IS_ADDR_LOOPBACK(&a6));
+    if (!local) {
+        throw Error("client_requires_numeric_loopback");
+    }
+    const protocol::Protocol protocol(options.schema_dir);
+    const auto boot = protocol::boot_uuid();
+    const auto hello_payload =
+        Json{{"token", options.token}, {"capabilities", {"telemetry-v1", "heartbeat-v1"}}};
+    static_cast<void>(protocol.envelope("hello", options.simulation.spacecraft_id, "spacecraft",
+                                        boot, 1, hello_payload));
+    simulation::Spacecraft craft(options.simulation);
+    interrupted.store(false);
+    const auto old_int = std::signal(SIGINT, [](int) { interrupted.store(true); });
+    const auto old_term = std::signal(SIGTERM, [](int) { interrupted.store(true); });
+    struct SignalRestore {
+        decltype(old_int) first;
+        decltype(old_term) second;
+        ~SignalRestore() {
+            std::signal(SIGINT, first);
+            std::signal(SIGTERM, second);
+        }
+    } restore{old_int, old_term};
+    Queue queue;
+    std::jthread producer([&](std::stop_token stop) {
+        try {
+            const auto beginning = Clock::now();
+            while (!stop.stop_requested() && !interrupted.load()) {
+                const auto next =
+                    beginning + std::chrono::microseconds(craft.state().simulation_time_us +
+                                                          options.simulation.step_us);
+                // Never hold the queue lock while pacing or calculating physics.
+                while (Clock::now() < next && !stop.stop_requested() && !interrupted.load()) {
+                    std::this_thread::sleep_for(
+                        std::min(next - Clock::now(), Clock::duration(10ms)));
+                }
+                if (stop.stop_requested() || interrupted.load()) {
+                    break;
+                }
+                if (auto sample = craft.advance()) {
+                    std::lock_guard lock(queue.mutex);
+                    queue.generated.store(sample->telemetry_sequence);
+                    if (queue.data.size() == options.queue_capacity) {
+                        queue.data.pop_front();
+                        ++queue.dropped;
+                    }
+                    queue.data.push_back(std::move(*sample));
+                    if (options.samples != 0 && queue.generated.load() >= options.samples) {
+                        break;
+                    }
+                }
+            }
+        } catch (...) {
+            std::lock_guard lock(queue.mutex);
+            queue.error = std::current_exception();
+            queue.failed.store(true);
+        }
+        {
+            std::lock_guard lock(queue.mutex);
+            queue.finished = Clock::now();
+        }
+        queue.done.store(true);
+    });
+    const auto cancelled = [&] {
+        if (interrupted.load() || queue.failed.load()) {
+            return true;
+        }
+        if (queue.done.load()) {
+            std::lock_guard lock(queue.mutex);
+            return Clock::now() > queue.finished + 10s;
+        }
+        return false;
+    };
+    std::uint64_t wire_sequence = 0;
+    std::uint64_t sent = 0;
+    std::uint64_t reconnects = 0;
+    std::uint64_t heartbeats = 0;
+    std::mt19937 jitter(std::random_device{}()); // Transport jitter never enters physics state.
+    int backoff_ms = 250;
+    bool completed = false;
+    while (!cancelled()) {
+        try {
+            Socket socket(connect_fd(options, Clock::now() + 5s, cancelled));
+            const auto send = [&](std::string_view type, Json payload) {
+                if (wire_sequence == protocol::max_integer) {
+                    throw Error("sequence_exhausted");
+                }
+                const auto message =
+                    protocol.envelope(type, options.simulation.spacecraft_id, "spacecraft", boot,
+                                      ++wire_sequence, std::move(payload));
+                const auto bytes = protocol::frame(protocol.encode(message));
+                write_all(socket.fd(), bytes, Clock::now() + 5s, cancelled);
+            };
+            send("hello", hello_payload);
+            const auto ack = protocol.decode(read_frame(socket.fd(), Clock::now() + 5s, cancelled));
+            if (ack.at("message_type") != "hello_ack" || ack.at("source") != "ground" ||
+                ack.at("spacecraft_id") != options.simulation.spacecraft_id ||
+                ack.at("payload").at("spacecraft_boot_id") != boot) {
+                throw Error("invalid_handshake");
+            }
+            const auto ground_boot = ack.at("boot_id");
+            auto ground_sequence = ack.at("sequence").get<std::uint64_t>();
+            auto last_ground = Clock::now();
+            auto last_sent = Clock::now();
+            const auto connected_at = Clock::now();
+            diagnostic({{"event", "connected"}, {"boot_id", boot}});
+            while (!cancelled()) {
+                if (Clock::now() - last_ground >= 5s) {
+                    throw Error("peer_stale");
+                }
+                pollfd incoming{socket.fd(), POLLIN, 0};
+                const auto poll_result = ::poll(&incoming, 1, 0);
+                if (poll_result < 0 && errno != EINTR) {
+                    throw Error("poll_failed");
+                }
+                if (poll_result > 0) {
+                    const auto response =
+                        protocol.decode(read_frame(socket.fd(), last_ground + 5s, cancelled));
+                    const auto sequence = response.at("sequence").get<std::uint64_t>();
+                    if (response.at("message_type") != "heartbeat" ||
+                        response.at("source") != "ground" ||
+                        response.at("spacecraft_id") != options.simulation.spacecraft_id ||
+                        response.at("boot_id") != ground_boot || sequence <= ground_sequence) {
+                        throw Error("unexpected_ground_message");
+                    }
+                    ground_sequence = sequence;
+                    last_ground = Clock::now();
+                }
+                std::optional<simulation::Telemetry> pending;
+                {
+                    std::lock_guard lock(queue.mutex);
+                    if (!queue.data.empty()) {
+                        pending = std::move(queue.data.front());
+                        queue.data.pop_front();
+                    } else if (queue.done.load()) {
+                        completed = true;
+                        break;
+                    }
+                }
+                if (pending) {
+                    auto payload = protocol::strict_json(simulation::telemetry_json(*pending));
+                    payload.erase("spacecraft_id");
+                    try {
+                        send("telemetry", std::move(payload));
+                    } catch (...) {
+                        ++queue.dropped;
+                        throw;
+                    }
+                    ++sent;
+                    last_sent = Clock::now();
+                } else {
+                    std::this_thread::sleep_for(10ms);
+                }
+                if (Clock::now() - last_sent >= 1s) {
+                    send("heartbeat", {{"last_telemetry_sequence", queue.generated.load()},
+                                       {"dropped_telemetry", queue.dropped.load()}});
+                    ++heartbeats;
+                    last_sent = Clock::now();
+                }
+                if (Clock::now() - connected_at >= 2s) {
+                    backoff_ms = 250;
+                }
+            }
+            if (completed) {
+                break;
+            }
+        } catch (const Error &error) {
+            if (cancelled()) {
+                break;
+            }
+            ++reconnects;
+            diagnostic({{"event", "reconnecting"}, {"reason", error.what()}, {"boot_id", boot}});
+            const int random_part = static_cast<int>(jitter() % 101U);
+            const auto until =
+                Clock::now() + std::chrono::milliseconds(std::min(2000, backoff_ms + random_part));
+            while (!cancelled() && Clock::now() < until) {
+                std::this_thread::sleep_for(10ms);
+            }
+            backoff_ms = std::min(2000, backoff_ms * 2);
+        }
+    }
+    producer.request_stop();
+    producer.join();
+    if (queue.error) {
+        std::rethrow_exception(queue.error);
+    }
+    diagnostic({{"event", "stream_complete"},
+                {"boot_id", boot},
+                {"generated", queue.generated.load()},
+                {"frames_sent", sent},
+                {"dropped_telemetry", queue.dropped.load()},
+                {"reconnects", reconnects},
+                {"heartbeats_sent", heartbeats}});
+    return completed || interrupted.load() ? 0 : 2;
+}
+} // namespace aegis::networking
