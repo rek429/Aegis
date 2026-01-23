@@ -1,3 +1,4 @@
+#include "aegis/networking/client.hpp"
 #include "aegis/simulation/clock.hpp"
 #include "aegis/simulation/telemetry.hpp"
 
@@ -29,6 +30,9 @@ void usage() {
 
 int main(int argc, char *argv[]) {
     try {
+        if (argc > 1 && std::string_view(argv[1]) == "--stream") {
+            return aegis::networking::run_stream_cli(argc - 1, argv + 1);
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--simulate") {
             return aegis::simulation::run_spacecraft_cli(argc - 1, argv + 1);
         }
