@@ -19,7 +19,7 @@
             },
             "spacecraft_boot_id": {
               "type": "string",
-              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
               "maxLength": 36
             },
             "capabilities": {
@@ -28,12 +28,25 @@
                 "type": "string",
                 "enum": [
                   "telemetry-v1",
-                  "heartbeat-v1"
+                  "heartbeat-v1",
+                  "commands-v1"
                 ]
               },
               "minItems": 2,
-              "maxItems": 2,
-              "uniqueItems": true
+              "maxItems": 3,
+              "uniqueItems": true,
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "telemetry-v1"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "heartbeat-v1"
+                  }
+                }
+              ]
             }
           },
           "required": [

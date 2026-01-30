@@ -29,6 +29,12 @@ def protocol():
 def conformance_cases():
     cases = [(True, json.dumps(value)) for value in EXAMPLES]
     hello = EXAMPLES[0]
+    optional = copy.deepcopy(hello)
+    optional["payload"]["capabilities"].append("commands-v1")
+    cases.append((True, json.dumps(optional)))
+    unsupported = copy.deepcopy(hello)
+    unsupported["payload"]["capabilities"] = ["telemetry-v1", "commands-v1"]
+    cases.append((False, json.dumps(unsupported)))
     for key, value in [
         ("protocol_version", False),
         ("protocol_version", 1.0),
@@ -39,6 +45,7 @@ def conformance_cases():
         ("sequence", 2**53),
         ("extra", 1),
         ("spacecraft_id", "a b"),
+        ("spacecraft_id", "AEGIS-SAT-001\n"),
         ("boot_id", "not-a-uuid"),
         ("sent_at", "2026-02-31T00:00:00Z"),
         ("sent_at", "0000-01-01T00:00:00Z"),
@@ -78,6 +85,8 @@ def conformance_cases():
             "x" * 16385,
         ]
     ]
+    cases.append((False, '{"x":' + "9" * 5000 + "}"))
+    cases.append((False, "\ufeff" + json.dumps(EXAMPLES[0])))
     return cases
 
 

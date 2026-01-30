@@ -25,6 +25,7 @@ void usage() {
                  "Advances a deterministic clock; emits one JSON diagnostic per step.\n"
                  "Steps: 1..10000. Diagnostic clock only; no physics in this mode.\n";
     std::cout << "For the spacecraft models: aegis-simulator --simulate --help\n";
+    std::cout << "For the TCP sender: aegis-simulator --stream --help\n";
 }
 } // namespace
 

@@ -1,6 +1,7 @@
 """AEGIS v1: bounded strict JSON, local schemas, and four-byte TCP framing."""
 
 import asyncio
+import hashlib
 import json
 import math
 import struct
@@ -25,6 +26,27 @@ MESSAGE_TYPES = (
     "error",
 )
 Message = dict[str, Any]
+Checkpoint = tuple[
+    int, int, int
+]  # Last durable wire, telemetry and simulation-time values.
+
+
+def canonical_digest(value: Any) -> str:
+    """Stable content identity, normalizing equivalent integral numeric spellings."""
+
+    def normalize(item: Any) -> Any:
+        if isinstance(item, dict):
+            return {key: normalize(child) for key, child in item.items()}
+        if isinstance(item, list):
+            return [normalize(child) for child in item]
+        if isinstance(item, float) and item.is_integer():
+            return int(item)
+        return item
+
+    raw = json.dumps(
+        normalize(value), sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 class ProtocolError(ValueError):
@@ -74,7 +96,9 @@ def strict_json(raw: bytes) -> Message:
             parse_constant=_constant,
         )
         _tree(value)
-    except (UnicodeError, json.JSONDecodeError, RecursionError, OverflowError) as exc:
+    except ProtocolError:
+        raise
+    except (ValueError, UnicodeError, RecursionError, OverflowError) as exc:
         raise ProtocolError("invalid_json") from exc
     if not isinstance(value, dict):
         raise ProtocolError("invalid_envelope")
@@ -93,7 +117,7 @@ StrictValidator = validators.extend(
 
 class Protocol:
     def __init__(self, schema_dir: Path) -> None:
-        schema_files = sorted(schema_dir.glob("*.json"))
+        schema_files = sorted(schema_dir.glob("*.v1.json"))
         if not 1 <= len(schema_files) <= 32:
             raise ValueError("invalid_schema_directory")
         self.schemas: dict[str, Message] = {}

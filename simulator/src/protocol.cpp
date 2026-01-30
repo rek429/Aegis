@@ -55,6 +55,9 @@ Json strict_json(std::string_view raw) {
     if (raw.empty() || raw.size() > max_payload) {
         throw Error("invalid_length");
     }
+    if (raw.starts_with("\xEF\xBB\xBF")) {
+        throw Error("invalid_json");
+    }
     std::vector<std::set<std::string>> keys;
     const auto callback = [&](int depth, Json::parse_event_t event, Json &parsed) {
         if (event == Json::parse_event_t::object_start ||
@@ -99,7 +102,7 @@ Protocol::Protocol(const std::filesystem::path &directory) {
         }
     };
     for (const auto &entry : std::filesystem::directory_iterator(directory)) {
-        if (entry.path().extension() != ".json") {
+        if (!entry.path().filename().string().ends_with(".v1.json")) {
             continue;
         }
         if (schemas_.size() >= 32 || std::filesystem::file_size(entry.path()) > 65'536) {
@@ -135,7 +138,8 @@ Protocol::Protocol(const std::filesystem::path &directory) {
                                           "maxItems",
                                           "uniqueItems",
                                           "allOf",
-                                          "oneOf"};
+                                          "oneOf",
+                                          "contains"};
     std::function<void(const Json &)> audit = [&](const Json &schema) {
         if (!schema.is_object()) {
             throw Error("unsupported_schema_feature");
@@ -151,7 +155,7 @@ Protocol::Protocol(const std::filesystem::path &directory) {
                 for (const auto &child : value) {
                     audit(child);
                 }
-            } else if (key == "items") {
+            } else if (key == "items" || key == "contains") {
                 audit(value);
             } else if (key == "allOf" || key == "oneOf") {
                 for (const auto &child : value) {
@@ -245,6 +249,20 @@ void Protocol::validate(const Json &value, const Json &schema) const {
         }
     }
     if (value.is_array()) {
+        if (schema.contains("contains")) {
+            bool found = false;
+            for (const auto &item : value) {
+                try {
+                    validate(item, schema.at("contains"));
+                    found = true;
+                    break;
+                } catch (const Error &) {
+                }
+            }
+            if (!found) {
+                fail();
+            }
+        }
         if ((schema.contains("minItems") &&
              value.size() < schema.at("minItems").get<std::size_t>()) ||
             (schema.contains("maxItems") &&

@@ -15,7 +15,7 @@
           "properties": {
             "token": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{32,128}$",
+              "pattern": "^[A-Za-z0-9_-]{32,128}(?![\\s\\S])",
               "minLength": 32,
               "maxLength": 128
             },
@@ -25,12 +25,25 @@
                 "type": "string",
                 "enum": [
                   "telemetry-v1",
-                  "heartbeat-v1"
+                  "heartbeat-v1",
+                  "commands-v1"
                 ]
               },
               "minItems": 2,
-              "maxItems": 2,
-              "uniqueItems": true
+              "maxItems": 3,
+              "uniqueItems": true,
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "telemetry-v1"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "heartbeat-v1"
+                  }
+                }
+              ]
             }
           },
           "required": [
