@@ -1,0 +1,84 @@
+"""Read-only loopback API for the minimum stored-telemetry pipeline."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated, Any
+
+from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+
+from aegis_ground.storage import Database
+
+Identity = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
+
+
+def create_app(url: str) -> FastAPI:
+    database = Database(url)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await database.close()
+
+    app = FastAPI(title="AEGIS ground station", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def bounded_request(request: Request, call_next: Any) -> Any:
+        try:
+            async with asyncio.timeout(5):
+                response = await call_next(request)
+                response.headers["Cache-Control"] = "no-store"
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                return response
+        except (TimeoutError, SQLAlchemyError):
+            return JSONResponse({"detail": "database_unavailable"}, status_code=503)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_: Request, __: SQLAlchemyError) -> JSONResponse:
+        return JSONResponse({"detail": "database_unavailable"}, status_code=503)
+
+    @app.get("/api/v1/health/live")
+    async def live() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @app.get("/api/v1/health/ready")
+    async def ready() -> dict[str, str]:
+        if not await database.ready():
+            raise HTTPException(503, "schema_not_ready")
+        return {"status": "ready"}
+
+    @app.get("/api/v1/spacecraft")
+    async def list_spacecraft() -> list[dict[str, Any]]:
+        return await database.spacecraft()
+
+    @app.get("/api/v1/spacecraft/{identity}")
+    async def get_spacecraft(identity: Identity) -> dict[str, Any]:
+        rows = await database.spacecraft(identity)
+        if not rows:
+            raise HTTPException(404, "spacecraft_not_found")
+        return rows[0]
+
+    @app.get("/api/v1/spacecraft/{identity}/latest")
+    async def latest(identity: Identity) -> dict[str, Any]:
+        reading = await database.latest(identity)
+        if reading is None:
+            raise HTTPException(404, "telemetry_not_found")
+        return reading
+
+    @app.get("/api/v1/spacecraft/{identity}/telemetry")
+    async def history(
+        identity: Identity,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        before_id: Annotated[int | None, Query(gt=0)] = None,
+    ) -> dict[str, Any]:
+        items = await database.history(identity, limit, before_id)
+        return {
+            "items": items,
+            "next_before_id": items[-1]["id"] if len(items) == limit else None,
+        }
+
+    return app
