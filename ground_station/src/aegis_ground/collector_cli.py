@@ -2,44 +2,74 @@
 
 import asyncio
 import json
-import logging
-import logging.handlers
 import queue
 import signal
 import sys
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 
 from aegis_ground.collector import Collector, MemorySink, Sink
 from aegis_ground.config import Settings
-from aegis_ground.protocol import Protocol
+from aegis_ground.protocol import Message, Protocol
+from aegis_ground.storage import Database
 
 
-class BoundedLogHandler(logging.handlers.QueueHandler):
-    def enqueue(self, record: logging.LogRecord) -> None:
+class StructuredLog:
+    def __init__(self) -> None:
+        self.queue: queue.Queue[str | None] = queue.Queue(maxsize=128)
+        self.dropped = 0
+        self.thread = threading.Thread(target=self._write, daemon=True)
+        self.thread.start()
+
+    def emit(self, event: Message) -> None:
         try:
-            self.queue.put_nowait(record)
+            self.queue.put_nowait(json.dumps(event, separators=(",", ":")))
         except queue.Full:
-            pass  # Diagnostic loss must not block telemetry ingestion.
+            self.dropped += 1
+
+    def _write(self) -> None:
+        while (line := self.queue.get()) is not None:
+            try:
+                sys.stderr.write(line + "\n")
+                sys.stderr.flush()
+            except (OSError, ValueError):
+                return
+
+    def close(self) -> None:
+        if self.queue.full():
+            try:
+                self.queue.get_nowait()
+            except queue.Empty:
+                pass
+        self.queue.put_nowait(None)
+        # A stalled diagnostic consumer cannot indefinitely block shutdown.
+        self.thread.join(timeout=1)
 
 
 async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
     settings = Settings.from_environment(values)
     token = values.get("AEGIS_SPACECRAFT_TOKEN", "")
     identity = values.get("AEGIS_SPACECRAFT_ID", "AEGIS-SAT-001")
-    sink: Sink = MemorySink()
-    collector = Collector(Protocol(schema_dir), {identity: token}, sink)
-    log_queue: queue.Queue[logging.LogRecord] = queue.Queue(maxsize=128)
-    logger = logging.getLogger("aegis.collector")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    handler = BoundedLogHandler(log_queue)
-    logger.addHandler(handler)
-    output = logging.StreamHandler(sys.stderr)
-    output.setFormatter(logging.Formatter("%(message)s"))
-    listener = logging.handlers.QueueListener(log_queue, output)
-    listener.start()
-    collector.emit = lambda event: logger.info(json.dumps(event, separators=(",", ":")))
+    collector = Collector(Protocol(schema_dir), {identity: token}, MemorySink())
+    database = (
+        Database(values["AEGIS_DATABASE_URL"])
+        if values.get("AEGIS_DATABASE_URL")
+        else None
+    )
+    if database is not None:
+        try:
+            if not await database.ready():
+                raise ValueError("schema_not_ready")
+        except BaseException:
+            await database.close()
+            raise
+    sink: Sink = database if database is not None else MemorySink()
+    collector.sink = sink
+    log = StructuredLog()
+    collector.emit = lambda event: log.emit(
+        {**event, "storage": "postgres" if database else "memory"}
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for name in (signal.SIGINT, signal.SIGTERM):
@@ -52,16 +82,13 @@ async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
         await stop.wait()
     finally:
         await collector.close()
-        logger.info(
-            json.dumps(
-                {"event": "collector_stopped", "metrics": dict(collector.metrics)}
-            )
+        if database is not None:
+            await database.close()
+        log.emit(
+            {
+                "event": "collector_stopped",
+                "metrics": dict(collector.metrics),
+                "diagnostic_drops": log.dropped,
+            }
         )
-        logger.removeHandler(handler)
-        # QueueListener's sentinel is nonblocking; make room if diagnostics saturated.
-        if log_queue.full():
-            try:
-                log_queue.get_nowait()
-            except queue.Empty:
-                pass
-        listener.stop()
+        log.close()

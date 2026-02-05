@@ -1,4 +1,4 @@
-"""Inspect safe configuration; this entry point does not start services."""
+"""Run local configuration inspection, collection, migrations, or the read API."""
 
 import argparse
 import json
@@ -11,14 +11,18 @@ from aegis_ground.runtime import environment
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Inspect AEGIS local service defaults")
+    parser = argparse.ArgumentParser(
+        description="AEGIS local collector and telemetry API"
+    )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--show-config", action="store_true")
     actions.add_argument("--collect", action="store_true")
+    actions.add_argument("--api", action="store_true")
+    actions.add_argument("--migrate", action="store_true")
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--schemas", type=Path, default=Path("protocols/schemas"))
     args = parser.parse_args()
-    if not args.show_config and not args.collect:
+    if not any((args.show_config, args.collect, args.api, args.migrate)):
         parser.print_help()
         return
     try:
@@ -35,8 +39,33 @@ def main() -> None:
 
         try:
             asyncio.run(run_collector(values, args.schemas))
-        except (ValueError, OSError):
+        except Exception:
             parser.error("collector_startup_failed")
+    elif args.api or args.migrate:
+        url = values.get("AEGIS_DATABASE_URL", "")
+        try:
+            if args.migrate:
+                from aegis_ground.storage import migrate
+
+                migrate(url)
+                print("AEGIS database migrated to head")
+            else:
+                import uvicorn
+
+                from aegis_ground.api import create_app
+
+                uvicorn.run(
+                    create_app(url),
+                    host=settings.bind_host,
+                    port=settings.api_port,
+                    limit_concurrency=32,
+                    timeout_keep_alive=5,
+                    h11_max_incomplete_event_size=16_384,
+                    access_log=False,
+                    server_header=False,
+                )
+        except Exception:
+            parser.error("database_or_api_startup_failed")
     else:
         print(json.dumps(asdict(settings), sort_keys=True))
 

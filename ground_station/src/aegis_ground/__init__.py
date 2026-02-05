@@ -1,3 +1,3 @@
-"""AEGIS ground-station package; network services arrive in later milestones."""
+"""AEGIS local telemetry collection, persistence, and read API."""
 
 __version__ = "0.1.0"

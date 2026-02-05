@@ -1,10 +1,8 @@
 """Bounded, authenticated loopback telemetry collector; no command execution."""
 
 import asyncio
-import hashlib
 import hmac
 import ipaddress
-import json
 import re
 import socket
 import uuid
@@ -17,15 +15,18 @@ from typing import Protocol as TypingProtocol
 
 from aegis_ground.protocol import (
     MAX_PAYLOAD,
+    Checkpoint,
     Message,
     Protocol,
     ProtocolError,
+    canonical_digest,
     read_frame,
     write_frame,
 )
 
 
 class Sink(TypingProtocol):
+    async def begin_stream(self, identity: str, boot_id: str) -> Checkpoint | None: ...
     async def save(self, message: Message) -> bool: ...
 
 
@@ -41,20 +42,8 @@ class MemorySink:
         self.total += 1
         return True
 
-
-def _digest(value: Any) -> str:
-    # Treat integral float spellings as the same numeric content for deduplication.
-    def normalize(item: Any) -> Any:
-        if isinstance(item, dict):
-            return {key: normalize(child) for key, child in item.items()}
-        if isinstance(item, list):
-            return [normalize(child) for child in item]
-        if isinstance(item, float) and item.is_integer():
-            return int(item)
-        return item
-
-    raw = json.dumps(normalize(value), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode()).hexdigest()
+    async def begin_stream(self, identity: str, boot_id: str) -> Checkpoint | None:
+        return None
 
 
 @dataclass
@@ -73,7 +62,7 @@ class StreamState:
 
     def wire(self, message: Message, metrics: Counter[str]) -> bool:
         sequence: int = message["sequence"]
-        digest = _digest(message)
+        digest = canonical_digest(message)
         if sequence in self.wire_hashes:
             if self.wire_hashes[sequence] != digest:
                 raise ProtocolError("conflicting_duplicate")
@@ -89,7 +78,7 @@ class StreamState:
 
     def telemetry(self, payload: Message, metrics: Counter[str]) -> bool:
         sequence: int = payload["telemetry_sequence"]
-        digest = _digest(payload)
+        digest = canonical_digest(payload)
         if sequence in self.telemetry_hashes:
             if self.telemetry_hashes[sequence] != digest:
                 raise ProtocolError("conflicting_telemetry")
@@ -241,6 +230,9 @@ class Collector:
                 raise ProtocolError("busy")
             history = self.histories[identity]
             boot = hello["boot_id"]
+            cold_stream = boot not in history
+            if history and boot in history and boot != next(reversed(history)):
+                raise ProtocolError("retired_boot")
             if boot not in history:
                 if history:
                     self.metrics["simulator_restarts"] += 1
@@ -249,6 +241,18 @@ class Collector:
                 history[boot] = StreamState()
             history.move_to_end(boot)
             stream = history[boot]
+            try:
+                async with asyncio.timeout(self.timeout):
+                    checkpoint = await self.sink.begin_stream(identity, boot)
+            except ProtocolError:
+                raise
+            except Exception as exc:
+                self.metrics["storage_failures"] += 1
+                raise ProtocolError("storage_unavailable") from exc
+            if cold_stream and checkpoint is not None:
+                stream.last_wire, stream.last_telemetry, stream.last_simulation_us = (
+                    checkpoint
+                )
             if not stream.wire(hello, self.metrics):
                 raise ProtocolError("duplicate_handshake")
             self.active[identity] = writer
