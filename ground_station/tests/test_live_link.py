@@ -191,3 +191,27 @@ def test_cpp_detects_silent_ground_peer_and_recovers():
             await collector.close()
 
     asyncio.run(scenario())
+
+
+def test_restarting_cpp_process_changes_boot_and_restarts_telemetry_counter():
+    async def scenario():
+        token = secrets.token_hex(32)
+        sink = MemorySink()
+        collector = Collector(
+            Protocol(ROOT / "protocols/schemas"), {"AEGIS-SAT-001": token}, sink
+        )
+        port = await collector.start(port=0)
+        try:
+            first = await finish(await launch(port, token, samples=5))
+            await wait_for(lambda: sink.total == 5 and not collector.active)
+            second = await finish(await launch(port, token, samples=5))
+            await wait_for(lambda: sink.total == 10)
+            assert first["boot_id"] != second["boot_id"]
+            assert collector.metrics["simulator_restarts"] == 1
+            assert [
+                item["payload"]["telemetry_sequence"] for item in sink.messages
+            ] == [1, 2, 3, 4, 5] * 2
+        finally:
+            await collector.close()
+
+    asyncio.run(scenario())

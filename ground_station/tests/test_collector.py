@@ -247,7 +247,7 @@ def test_limits_and_logs_do_not_retain_tokens(protocol):
 
 
 def test_failed_sink_is_bounded_and_does_not_claim_saved_data(protocol):
-    class FailedSink:
+    class FailedSink(MemorySink):
         async def save(self, _):
             raise OSError("synthetic storage failure")
 
