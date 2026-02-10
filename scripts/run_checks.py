@@ -1,4 +1,4 @@
-"""Run existing checks; does not install tools, start services, or reset data."""
+"""Run installed checks; does not install tools or reset development data."""
 
 import argparse
 import os
@@ -14,6 +14,7 @@ def main() -> None:
     parser.add_argument("--build-dir", type=Path, help="Existing Linux CMake build")
     parser.add_argument("--dashboard", action="store_true")
     args = parser.parse_args()
+    check_environment = os.environ.copy()
     commands = [
         [sys.executable, "-m", "ruff", "check", "ground_station", "scripts"],
         [
@@ -31,7 +32,11 @@ def main() -> None:
     ]
     if args.build_dir:
         build = args.build_dir.resolve(strict=True)
-        commands += [
+        check_environment.update(
+            AEGIS_PROTOCOL_BINARY=str(build / "simulator" / "aegis-protocol"),
+            AEGIS_SIMULATOR_BINARY=str(build / "simulator" / "aegis-simulator"),
+        )
+        commands = [
             ["cmake", "--build", str(build), "--parallel", "2"],
             ["ctest", "--test-dir", str(build), "--output-on-failure"],
             [
@@ -44,9 +49,17 @@ def main() -> None:
                 "scripts/check_spacecraft_cli.py",
                 str(build / "simulator" / "aegis-simulator"),
             ],
-        ]
+            [
+                sys.executable,
+                "scripts/check_telemetry_link.py",
+                "--binary",
+                str(build / "simulator" / "aegis-simulator"),
+            ],
+        ] + commands
     for command in commands:
-        subprocess.run(command, cwd=ROOT, check=True, timeout=300)
+        subprocess.run(
+            command, cwd=ROOT, env=check_environment, check=True, timeout=300
+        )
     if args.dashboard:
         npm = "npm.cmd" if os.name == "nt" else "npm"
         for task in ("check", "build"):
