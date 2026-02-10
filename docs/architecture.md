@@ -1,9 +1,10 @@
 # Architecture
 
 The target system separates simulation, telemetry collection, and operator access.
-The standalone simulation and build foundations described in the README are
-implemented. The network, collector, database integration and operator workflows
-in this target diagram remain future work.
+Standalone simulation, framed TCP communication, the collector, minimum telemetry
+persistence and a read-only API are implemented. Command execution, operator
+authentication and the integrated React interface in this target diagram remain
+future work. See [networking](networking.md) for the runnable subset.
 
 ```mermaid
 flowchart LR
@@ -21,8 +22,9 @@ updates. A bounded outbound queue transfers snapshots to a network owner; one
 writer serializes each socket's messages. No database or HTTP dependencies enter
 the simulation library. Physics, transport, and rendering are independently testable.
 
-The collector owns TCP connections, protocol validation, ingestion, health-rule
-evaluation, and command dispatch. The API is a separate process so reloads and API
+The collector owns TCP connections, protocol validation and ingestion. Health-rule
+evaluation and command dispatch are future responsibilities. The API is a separate
+process so reloads and API
 worker counts cannot duplicate listeners. Start with one collector and one API
 process. PostgreSQL stores authoritative command state and validated observations.
 API and collector configuration share one Python package; neither imports the UI.
@@ -40,16 +42,14 @@ changes commit together. Older observations never regress latest state. Connecti
 freshness and last durable telemetry are distinct fields.
 
 The prototype has no disk spool and does not promise lossless outage recovery.
-Planned simulator capacity: 256 unsent telemetry samples, dropping oldest unsent
-samples on overflow with an explicit counter and telemetry-sequence gap. Preserve
-control traffic in a separate bounded queue; if it cannot progress, disconnect.
-Planned collector capacity: 256 pending samples per spacecraft, 16 connections
-maximum. Stop reading when a collector queue is full, with a 5-second bound on
-blocked ingestion before closing the connection. Discarded pending samples are
-counted; no database commit means no claim of persistence. These are design limits,
-to be tested before the ingestion feature is accepted. Do not replay uncommitted
-telemetry automatically in v1. A healthy-run integrity requirement is separate
-from explicitly lossy outage behavior.
+The simulator caps its unsent queue at 256 snapshots, dropping oldest unsent
+samples with an explicit counter and telemetry-sequence gap. Control traffic is
+written by the network owner under deadlines. The collector caps connections at
+16, bounds socket/read buffers, and awaits each storage operation before reading
+another frame. A five-second ingestion deadline closes a blocked stream. There
+is no additional 256-sample collector queue. No database commit means no claim of
+persistence. Do not replay uncommitted telemetry automatically in v1. A healthy-run
+integrity requirement is separate from explicitly lossy outage behavior.
 
 The database schema grows with implemented features: spacecraft, telemetry,
 stream offsets, commands, command attempts, fault events, users, and audit events.
@@ -72,10 +72,10 @@ and WebSocket session checks are required before the final operator workflow.
 
 ## Scope boundaries
 
-The early prototype proves synthetic C++ snapshots through TCP, Python, PostgreSQL,
-and HTTP. It intentionally uses simple diagnostic values before detailed physics.
-The fuller MVP adds deterministic battery, thermal, and circular-orbit models,
-validated telemetry, reconnection, deduplication, and bounded historical queries.
+The implemented prototype sends snapshots from deterministic battery, thermal and
+circular-orbit models through TCP, Python, PostgreSQL and HTTP. It includes
+validated telemetry, reconnection, deduplication and bounded historical queries.
+Longer integrity runs, measured performance and storage lifecycle remain to verify.
 The final target adds acknowledged commands, faults, secured UI, and measured
 reliability. UDP, flight qualification, real uplinks, ML detection, cloud hosting,
 and high-fidelity orbital prediction are outside the required scope.

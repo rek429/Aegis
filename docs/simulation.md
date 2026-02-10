@@ -173,8 +173,9 @@ electrical fields, temperature, orbit, attitude, mode and derived status flags.
 Flags identify battery <10%, unmet power, or temperature outside -20..70 °C;
 they are not a persisted fault detector or an implemented recovery policy.
 
-The local JSONL format is an **internal payload**, not a frozen v1 TCP protocol.
-Boot IDs, wire sequence, UTC timestamps, handshake and framing remain Phase 3.
+The standalone JSONL format is an **internal payload**. The separate networking
+layer wraps model snapshots in the v1 envelope with boot IDs, wire sequence,
+UTC timestamps, handshake and framing; see [networking](networking.md).
 Runtime numerical/model failures stop the CLI with exit code 2 and an error on
 stderr; already emitted valid samples remain valid. Invalid startup configuration
 produces no telemetry. stdout contains only complete JSONL samples during success.

@@ -1,8 +1,10 @@
 # AEGIS protocol v1 — design contract
 
-This specifies planned networking behavior. The executable supports both local
-clock diagnostics and model-derived simulation JSONL. Neither output is a framed
-network message yet; [simulation](simulation.md) documents the current payload.
+Protocol v1 telemetry transport is implemented. The executable preserves local
+clock/JSONL modes and adds a separate wall-paced TCP streaming mode. Nine shared
+JSON schemas under [protocols/schemas](../protocols/schemas) are consumed by C++ and
+Python; [networking](networking.md) documents operation. Command schemas are defined
+and validated, but command execution/lifecycle behavior below remains future work.
 
 ## Transport and parsing
 
@@ -15,10 +17,18 @@ input or secrets. One read may contain partial or multiple frames.
 
 Reject duplicate JSON keys, NaN/infinity, unexpected fields, boolean-as-integer
 values, excessive nesting (maximum 8 levels), and arrays beyond schema limits.
-Version is exactly integer 1; unsupported versions close the session. All numbers
+Version is exactly integer 1; integer wire fields reject floating spellings such
+as `1.0` and booleans. UTF-8 BOMs, unpaired surrogates and invalid calendar dates
+are rejected consistently. Identity/token patterns match the entire string,
+including rejecting an escaped final newline. All numbers
 crossing the API/JavaScript boundary use the exact integer range 0..2^53-1;
 rollover requires a new sender boot ID rather than wrapping. Timestamps are UTC
-RFC 3339 strings. Simulation duration is a separate integer microsecond value.
+RFC 3339 strings in the UTC `Z` profile, with at most six fractional digits and no
+leap seconds or numeric offsets. Simulation duration is a separate integer
+microsecond value. C++ uses nlohmann-json and an audited validator for the schema
+keyword subset used in these files; unsupported keywords fail startup instead of
+silently weakening validation. Python uses jsonschema with the same strict
+application integer profile. Neither implementation fetches remote schemas.
 
 ## Envelope and handshake
 
@@ -36,19 +46,26 @@ ground process boot. No command is accepted before handshake completion. One
 active connection per spacecraft; a second is rejected until the first closes.
 Boot IDs label sessions and are not authentication credentials.
 
+Both peers advertise `telemetry-v1` and `heartbeat-v1`. The schema reserves optional
+`commands-v1` for later command negotiation; this implementation advertises only
+the two implemented capabilities and never executes network commands.
+
 ## Telemetry
 
-Payload fields in the fuller MVP: `telemetry_sequence`, `simulation_time_us`,
-`battery_percent`, `solar_power_w`, `bus_voltage_v`, `temperature_c`, `altitude_km`,
-`latitude_deg`, `longitude_deg`, `mode`, and `fault_flags`. Each has explicit units
-in its name. Telemetry sequence increments for every generated snapshot, including
-ones subsequently dropped. It does not increment for heartbeats/ACKs. Battery is
-0..100, latitude -90..90, longitude -180..180. Model-specific bounds and maximum
-fault-list size will be finalized with the models, before schema implementation.
+Telemetry sequence increments for every generated snapshot, including ones
+subsequently dropped. It does not increment for heartbeats/ACKs. The payload
+includes electrical energy/power accounting, battery percent, temperature,
+circular-orbit position, quaternion attitude, operating mode and status flags.
+Names encode units where applicable; every field has schema bounds. Battery is
+0..100, latitude -90..90 and longitude -180..180. These educational status flags
+are not a persisted fault lifecycle. There is no modeled bus-voltage measurement.
 
-The thin prototype uses its own smaller v1 telemetry schema finalized before the
-first network implementation. Freeze the implemented v1 schema and fixtures at
-that point; later incompatible changes require a version increment.
+The implemented payload is frozen in `telemetry-payload.v1.json`. It contains
+actual simulation fields (including electrical accounting, attitude and ECI
+position), excluding the redundant inner spacecraft ID. Later incompatible changes
+require a version increment. Synthetic schema examples are fixtures, never the
+source of the live simulator's readings. Version-specific loaders ignore files
+for other protocol versions.
 
 Count telemetry loss using telemetry sequence and a generated-snapshot ledger;
 wire-sequence gaps alone do not establish missing telemetry. Duplicate sample
@@ -65,12 +82,13 @@ simulation time for physics and deterministic replay. Simulation speed and
 telemetry wall-clock rate are separate controls; changing reporting rate does not
 change the physics step.
 
-Read idle timeout: 5 seconds awaiting the first header byte; then 5 seconds to
-finish the header and 5 seconds for its payload. A connected sender sends a
-heartbeat every 1 second when no other messages are emitted. Five seconds without
-a complete valid message makes a connection stale and closes it. A frame arriving
-just before idle expiry still has its completion deadline; freshness may therefore
-close the session first. Handshake deadline is 5 seconds.
+The implementation uses a stricter overall read deadline: five seconds from the
+last valid message to complete the next frame, including its header and payload.
+Partial bytes do not reset freshness. A connected spacecraft sends a
+heartbeat every 1 second when no other messages are emitted. The ground also sends
+heartbeats so the spacecraft can detect a silent collector. Five seconds without
+a complete valid message makes a connection stale and closes it. Handshake
+deadline is 5 seconds.
 Reconnect delay is exponential with jitter, 0.25 seconds initially, capped at
 2 seconds. Reset backoff after a stable session. The 10-second recovery target is
 measured from the end of an injected outage to first durable fresh telemetry,

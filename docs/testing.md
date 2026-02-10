@@ -1,7 +1,7 @@
 # Testing strategy
 
 Test pure simulation separately from wall-clock scheduling and sockets. Clock tests
-must run instantly without sleeping. Later cross-language protocol tests use shared
+must run instantly without sleeping. Cross-language protocol tests use shared
 valid/invalid fixtures and actual loopback sockets. PostgreSQL tests must run against
 a disposable database with an explicit test marker; never reset development data.
 
@@ -31,6 +31,31 @@ python -m mypy ground_station/src
 python -m pytest ground_station/tests
 python scripts/check_repository.py
 ```
+
+For the complete networking suite, set `AEGIS_PROTOCOL_BINARY` to the built
+`simulator/aegis-protocol` and `AEGIS_SIMULATOR_BINARY` to the built
+`simulator/aegis-simulator` before pytest. Without them, executable integration
+cases explicitly skip. Set `AEGIS_TEST_DATABASE_URL` to a local
+`postgresql+psycopg` URL with an `aegis_test_…` database name and a role permitted
+to create disposable databases. Tests create unique databases, migrate them and
+drop only those databases; never point tests at the development database.
+The source of truth for environment names is the integration workflow.
+
+The suite tests shared schema/parser parity (including duplicate keys, strict
+integer syntax, invalid Unicode/timestamps and unsupported versions), split and
+combined frames, stalled/truncated/oversized messages, handshake authentication,
+boot retirement and restart, independent wire/telemetry sequence counters,
+reconnection, heartbeats and a silent peer. Actual C++ processes continuously
+transmit model snapshots. A delayed listener with a two-sample queue verifies
+bounded overflow and physics determinism against a standalone model replay.
+PostgreSQL tests cover transactional rollback, duplicate/conflicting content,
+durable offsets, boot changes, bounded API queries and migration round trips.
+
+Run the independent-process demonstrations from [networking](networking.md):
+`scripts/check_telemetry_link.py` verifies memory collection;
+`scripts/check_pipeline.py` verifies PostgreSQL storage and HTTP/API restart.
+Both require an existing C++ binary, and the latter requires running PostgreSQL.
+These short tests do not replace the real-time acceptance and soak profiles below.
 
 The CLI test checks exact diagnostic output and rejection of malformed, zero,
 negative, excessive and overflowing inputs. Unit tests cover clock invariants,

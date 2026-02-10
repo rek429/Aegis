@@ -7,9 +7,10 @@ cross-language networking, command uncertainty, and failure recovery.
 The C++ simulator models a battery and electrical bus, solar generation and
 eclipse, thermal state, circular orbit, held quaternion attitude, and operating
 modes. Fixed-step runs produce repeatable JSONL telemetry from those models.
-A Python configuration package and a dashboard starter are also present.
-Networking, database persistence, remote commands, and authentication are not
-implemented yet.
+The Python collector authenticates local spacecraft, validates framed TCP streams,
+and can store telemetry in PostgreSQL. A separate FastAPI process exposes read-only
+stored telemetry. The dashboard remains a starter; remote commands, operator
+authentication, full fault recovery and live dashboard integration are not implemented.
 
 This is a software simulation with simplified models, not flight software or a
 connection to real spacecraft. No paid services or satellite hardware are needed.
@@ -17,7 +18,8 @@ connection to real spacecraft. No paid services or satellite hardware are needed
 ## Structure
 
 - `simulator/`: C++ library, diagnostic executable, and GoogleTest tests.
-- `ground_station/`: Python package and configuration tests.
+- `ground_station/`: AsyncIO collector, PostgreSQL storage, read API and tests.
+- `protocols/`: shared versioned JSON schemas and conformance examples.
 - `dashboard/`: React and TypeScript starter; no mission data yet.
 - `infrastructure/`: loopback-only PostgreSQL development service.
 - `docs/`: architecture, requirements, protocol, setup, and verification.
@@ -37,3 +39,7 @@ configuration options, mode guards and limitations. After building, try:
 
 This generates 600 model-derived snapshots over 600 seconds of simulation time,
 without waiting ten minutes in real time or starting external services.
+
+For independent simulator/collector processes and the minimum PostgreSQL/HTTP
+pipeline, follow [networking and local operation](docs/networking.md). A repeatable
+integration command verifies actual model payloads through all five components.
