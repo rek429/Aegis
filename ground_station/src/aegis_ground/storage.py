@@ -1,15 +1,19 @@
 """Minimal durable telemetry store with transactional boot/state boundaries."""
 
+import asyncio
 import re
 import uuid
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -26,11 +30,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID, insert
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from aegis_ground.protocol import Checkpoint, Message, ProtocolError, canonical_digest
 
 metadata = MetaData()
+T = TypeVar("T")
 spacecraft = Table(
     "spacecraft",
     metadata,
@@ -43,6 +49,9 @@ spacecraft = Table(
         server_default=func.clock_timestamp(),
     ),
     Column("last_received_at", DateTime(timezone=True)),
+    Column("connected", Boolean, nullable=False, server_default="false"),
+    Column("collector_boot_id", UUID(as_uuid=True)),
+    Column("last_message_at", DateTime(timezone=True)),
 )
 streams = Table(
     "stream_offsets",
@@ -121,6 +130,7 @@ def migrate(value: str | URL) -> None:
 
 class Database:
     def __init__(self, value: str | URL) -> None:
+        self.metrics: Counter[str] = Counter()
         self.engine: AsyncEngine = create_async_engine(
             database_url(value),
             pool_size=2,
@@ -144,9 +154,28 @@ class Database:
             revision = await connection.scalar(
                 text("SELECT version_num FROM alembic_version")
             )
-            return revision == "0001_telemetry"
+            return revision == "0002_freshness"
+
+    async def _retry(self, operation: Callable[[], Awaitable[T]]) -> T:
+        # Every operation is transactional/idempotent, including uncertain commit
+        # outcomes. This budget fits inside the collector's five-second sink bound.
+        for attempt in range(3):
+            self.metrics["attempts"] += 1
+            try:
+                async with asyncio.timeout(1.25):
+                    return await operation()
+            except (OperationalError, InterfaceError, TimeoutError):
+                if attempt == 2:
+                    self.metrics["retry_exhausted"] += 1
+                    raise
+                self.metrics["retries"] += 1
+                await asyncio.sleep(0.1 * 2**attempt)
+        raise AssertionError("unreachable")
 
     async def begin_stream(self, identity: str, boot_id: str) -> Checkpoint:
+        return await self._retry(lambda: self._begin_stream(identity, boot_id))
+
+    async def _begin_stream(self, identity: str, boot_id: str) -> Checkpoint:
         boot = uuid.UUID(boot_id)
         async with self.engine.begin() as connection:
             await connection.execute(
@@ -196,6 +225,9 @@ class Database:
             )
 
     async def save(self, message: Message) -> bool:
+        return await self._retry(lambda: self._save(message))
+
+    async def _save(self, message: Message) -> bool:
         identity = message["spacecraft_id"]
         boot = uuid.UUID(message["boot_id"])
         payload = message["payload"]
@@ -269,20 +301,52 @@ class Database:
                 await connection.execute(
                     update(spacecraft)
                     .where(spacecraft.c.id == identity)
-                    .values(last_received_at=received)
+                    .values(last_received_at=received, last_message_at=received)
                 )
             return True
 
+    async def touch(
+        self, identity: str, boot_id: str, collector_boot: str, connected: bool
+    ) -> None:
+        async def operation() -> None:
+            query = update(spacecraft).where(
+                spacecraft.c.id == identity,
+                spacecraft.c.active_boot_id == uuid.UUID(boot_id),
+            )
+            if not connected:
+                query = query.where(
+                    spacecraft.c.collector_boot_id == uuid.UUID(collector_boot)
+                )
+            async with self.engine.begin() as connection:
+                await connection.execute(
+                    query.values(
+                        connected=connected,
+                        collector_boot_id=uuid.UUID(collector_boot),
+                        last_message_at=func.clock_timestamp(),
+                    )
+                )
+
+        await self._retry(operation)
+
     async def spacecraft(self, identity: str | None = None) -> list[Message]:
-        query = select(spacecraft).order_by(spacecraft.c.id).limit(16)
+        query = select(spacecraft, func.clock_timestamp().label("observed_at"))
+        query = query.order_by(spacecraft.c.id).limit(16)
         if identity is not None:
             query = query.where(spacecraft.c.id == identity)
         async with self.engine.connect() as connection:
-            return [dict(row) for row in (await connection.execute(query)).mappings()]
+            return [
+                _freshness(dict(row))
+                for row in (await connection.execute(query)).mappings()
+            ]
 
     async def latest(self, identity: str) -> Message | None:
         query = (
-            select(telemetry)
+            select(
+                telemetry,
+                spacecraft.c.connected,
+                spacecraft.c.last_message_at,
+                func.clock_timestamp().label("observed_at"),
+            )
             .join(spacecraft, telemetry.c.spacecraft_id == spacecraft.c.id)
             .where(
                 spacecraft.c.id == identity,
@@ -293,10 +357,15 @@ class Database:
         )
         async with self.engine.connect() as connection:
             row = (await connection.execute(query)).mappings().one_or_none()
-            return _reading(dict(row)) if row is not None else None
+            return _freshness(_reading(dict(row))) if row is not None else None
 
     async def history(
-        self, identity: str, limit: int, before: int | None = None
+        self,
+        identity: str,
+        limit: int,
+        before: int | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> list[Message]:
         if not 1 <= limit <= 500 or (before is not None and before <= 0):
             raise ValueError("invalid_query_bounds")
@@ -308,6 +377,10 @@ class Database:
         )
         if before is not None:
             query = query.where(telemetry.c.id < before)
+        if start is not None:
+            query = query.where(telemetry.c.received_at >= start)
+        if end is not None:
+            query = query.where(telemetry.c.received_at < end)
         async with self.engine.connect() as connection:
             return [
                 _reading(dict(row))
@@ -317,3 +390,29 @@ class Database:
 
 def _reading(row: dict[str, Any]) -> Message:
     return {key: value for key, value in row.items() if key != "fingerprint"}
+
+
+def _freshness(row: Message) -> Message:
+    now = row.pop("observed_at")
+    last_message = row.get("last_message_at")
+    received = row.get("last_received_at", row.get("received_at"))
+    age = max(0.0, (now - received).total_seconds()) if received else None
+    live_age = max(0.0, (now - last_message).total_seconds()) if last_message else None
+    row["freshness"] = {
+        "observed_at": now,
+        "telemetry_age_seconds": age,
+        "connection_age_seconds": live_age,
+        "connection_status": (
+            "connected"
+            if row["connected"] and live_age is not None and live_age < 5
+            else "stale"
+            if row["connected"]
+            else "disconnected"
+        ),
+        "telemetry_status": "unavailable"
+        if age is None
+        else "fresh"
+        if age < 5
+        else "stale",
+    }
+    return row
