@@ -139,6 +139,9 @@ struct Queue {
     std::deque<simulation::Telemetry> data;
     std::atomic<std::uint64_t> generated{};
     std::atomic<std::uint64_t> dropped{};
+    std::uint64_t queue_high_water{};
+    std::uint64_t late_samples_over_10ms{};
+    std::int64_t max_sample_lateness_us{};
     std::atomic_bool done{false};
     std::atomic_bool failed{false};
     std::exception_ptr error;
@@ -229,12 +232,21 @@ int stream(const Options &options) {
                 }
                 if (auto sample = craft.advance()) {
                     std::lock_guard lock(queue.mutex);
+                    const auto lateness =
+                        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - next)
+                            .count();
+                    queue.max_sample_lateness_us = std::max(queue.max_sample_lateness_us, lateness);
+                    if (lateness > 10'000) {
+                        ++queue.late_samples_over_10ms;
+                    }
                     queue.generated.store(sample->telemetry_sequence);
                     if (queue.data.size() == options.queue_capacity) {
                         queue.data.pop_front();
                         ++queue.dropped;
                     }
                     queue.data.push_back(std::move(*sample));
+                    queue.queue_high_water = std::max(
+                        queue.queue_high_water, static_cast<std::uint64_t>(queue.data.size()));
                     if (options.samples != 0 && queue.generated.load() >= options.samples) {
                         break;
                     }
@@ -379,6 +391,9 @@ int stream(const Options &options) {
                 {"generated", queue.generated.load()},
                 {"frames_sent", sent},
                 {"dropped_telemetry", queue.dropped.load()},
+                {"queue_high_water", queue.queue_high_water},
+                {"late_samples_over_10ms", queue.late_samples_over_10ms},
+                {"max_sample_lateness_us", queue.max_sample_lateness_us},
                 {"reconnects", reconnects},
                 {"heartbeats_sent", heartbeats}});
     return completed || interrupted.load() ? 0 : 2;

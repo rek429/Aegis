@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
@@ -11,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from aegis_ground.storage import Database
 
-Identity = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
+Identity = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}\z")]
 
 
 def create_app(url: str) -> FastAPI:
@@ -74,8 +75,14 @@ def create_app(url: str) -> FastAPI:
         identity: Identity,
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
         before_id: Annotated[int | None, Query(gt=0)] = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> dict[str, Any]:
-        items = await database.history(identity, limit, before_id)
+        if any(value is not None and value.tzinfo is None for value in (start, end)):
+            raise HTTPException(422, "time_filter_requires_timezone")
+        if start is not None and end is not None and start >= end:
+            raise HTTPException(422, "invalid_time_range")
+        items = await database.history(identity, limit, before_id, start, end)
         return {
             "items": items,
             "next_before_id": items[-1]["id"] if len(items) == limit else None,

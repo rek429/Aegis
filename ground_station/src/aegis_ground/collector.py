@@ -28,6 +28,9 @@ from aegis_ground.protocol import (
 class Sink(TypingProtocol):
     async def begin_stream(self, identity: str, boot_id: str) -> Checkpoint | None: ...
     async def save(self, message: Message) -> bool: ...
+    async def touch(
+        self, identity: str, boot_id: str, collector_boot: str, connected: bool
+    ) -> None: ...
 
 
 class MemorySink:
@@ -43,6 +46,11 @@ class MemorySink:
         return True
 
     async def begin_stream(self, identity: str, boot_id: str) -> Checkpoint | None:
+        return None
+
+    async def touch(
+        self, identity: str, boot_id: str, collector_boot: str, connected: bool
+    ) -> None:
         return None
 
 
@@ -256,6 +264,8 @@ class Collector:
             if not stream.wire(hello, self.metrics):
                 raise ProtocolError("duplicate_handshake")
             self.active[identity] = writer
+            async with asyncio.timeout(self.timeout):
+                await self.sink.touch(identity, boot, self.boot_id, True)
             await write_frame(
                 writer,
                 self._envelope(
@@ -287,15 +297,20 @@ class Collector:
                     raise ProtocolError("identity_changed")
                 if message["message_type"] not in ("telemetry", "heartbeat"):
                     raise ProtocolError("unexpected_message")
+                if message["message_type"] == "telemetry":
+                    self.metrics["telemetry_frames_received"] += 1
                 if not stream.wire(message, self.metrics):
                     continue
                 last_valid = loop.time()
                 if message["message_type"] == "heartbeat":
                     self.metrics["heartbeats_received"] += 1
+                    async with asyncio.timeout(self.timeout):
+                        await self.sink.touch(identity, boot, self.boot_id, True)
                     continue
                 if not stream.telemetry(message["payload"], self.metrics):
                     continue
                 self.metrics["telemetry_received"] += 1
+                receipt = loop.time()
                 try:
                     async with asyncio.timeout(self.timeout):
                         inserted = await self.sink.save(message)
@@ -310,6 +325,7 @@ class Collector:
                     telemetry_sequence=message["payload"]["telemetry_sequence"],
                     battery_percent=message["payload"]["battery_percent"],
                     temperature_c=message["payload"]["temperature_c"],
+                    receipt_to_sink_seconds=loop.time() - receipt,
                 )
         except ProtocolError as exc:
             self.metrics["protocol_rejections"] += 1
@@ -320,11 +336,20 @@ class Collector:
         except (asyncio.IncompleteReadError, ConnectionError):
             self.metrics["disconnects"] += 1
             self.event("connection_closed", spacecraft_id=identity)
+        except Exception:
+            self.metrics["storage_failures"] += 1
+            self.event("connection_rejected", reason="storage_unavailable")
         finally:
             if heartbeat_task is not None:
                 heartbeat_task.cancel()
                 await asyncio.gather(heartbeat_task, return_exceptions=True)
             if identity is not None and self.active.get(identity) is writer:
+                writer.close()
+                try:
+                    async with asyncio.timeout(self.timeout):
+                        await self.sink.touch(identity, boot, self.boot_id, False)
+                except Exception:
+                    self.metrics["connection_state_write_failures"] += 1
                 del self.active[identity]
             writer.close()
             try:

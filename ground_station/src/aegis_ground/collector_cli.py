@@ -88,6 +88,7 @@ async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
             {
                 "event": "collector_stopped",
                 "metrics": dict(collector.metrics),
+                "storage_metrics": dict(database.metrics) if database else {},
                 "diagnostic_drops": log.dropped,
             }
         )
