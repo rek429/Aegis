@@ -214,11 +214,20 @@ class Collector:
         except (ConnectionError, TimeoutError):
             writer.close()
 
+    async def _touch(self, identity: str, boot: str) -> None:
+        try:
+            async with asyncio.timeout(self.timeout):
+                await self.sink.touch(identity, boot, self.boot_id, True)
+        except Exception as exc:
+            self.metrics["storage_failures"] += 1
+            raise ProtocolError("storage_unavailable") from exc
+
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         identity: str | None = None
         heartbeat_task: asyncio.Task[None] | None = None
+        incoming_telemetry = False
         loop = asyncio.get_running_loop()
         last_valid = loop.time()
         try:
@@ -238,17 +247,8 @@ class Collector:
                 raise ProtocolError("busy")
             history = self.histories[identity]
             boot = hello["boot_id"]
-            cold_stream = boot not in history
             if history and boot in history and boot != next(reversed(history)):
                 raise ProtocolError("retired_boot")
-            if boot not in history:
-                if history:
-                    self.metrics["simulator_restarts"] += 1
-                if len(history) == 4:
-                    history.popitem(last=False)
-                history[boot] = StreamState()
-            history.move_to_end(boot)
-            stream = history[boot]
             try:
                 async with asyncio.timeout(self.timeout):
                     checkpoint = await self.sink.begin_stream(identity, boot)
@@ -257,15 +257,25 @@ class Collector:
             except Exception as exc:
                 self.metrics["storage_failures"] += 1
                 raise ProtocolError("storage_unavailable") from exc
-            if cold_stream and checkpoint is not None:
-                stream.last_wire, stream.last_telemetry, stream.last_simulation_us = (
-                    checkpoint
-                )
+            # Failed storage handshakes must not create empty cached streams or
+            # evict valid history. Merge durable evidence on every reconnect;
+            # process-local accepted-but-uncommitted high-water marks stay valid.
+            if boot not in history:
+                if history:
+                    self.metrics["simulator_restarts"] += 1
+                if len(history) == 4:
+                    history.popitem(last=False)
+                history[boot] = StreamState()
+            history.move_to_end(boot)
+            stream = history[boot]
+            if checkpoint is not None:
+                stream.last_wire = max(stream.last_wire, checkpoint[0])
+                if checkpoint[1] > stream.last_telemetry:
+                    stream.last_telemetry, stream.last_simulation_us = checkpoint[1:]
             if not stream.wire(hello, self.metrics):
                 raise ProtocolError("duplicate_handshake")
             self.active[identity] = writer
-            async with asyncio.timeout(self.timeout):
-                await self.sink.touch(identity, boot, self.boot_id, True)
+            await self._touch(identity, boot)
             await write_frame(
                 writer,
                 self._envelope(
@@ -286,9 +296,13 @@ class Collector:
                 self._heartbeats(identity, stream, writer)
             )
             while True:
+                incoming_telemetry = False
                 message = self.protocol.decode(
                     await read_frame(reader, last_valid + self.timeout)
                 )
+                incoming_telemetry = message["message_type"] == "telemetry"
+                if incoming_telemetry:
+                    self.metrics["telemetry_frames_received"] += 1
                 if (
                     message["spacecraft_id"] != identity
                     or message["boot_id"] != boot
@@ -297,15 +311,12 @@ class Collector:
                     raise ProtocolError("identity_changed")
                 if message["message_type"] not in ("telemetry", "heartbeat"):
                     raise ProtocolError("unexpected_message")
-                if message["message_type"] == "telemetry":
-                    self.metrics["telemetry_frames_received"] += 1
                 if not stream.wire(message, self.metrics):
                     continue
                 last_valid = loop.time()
                 if message["message_type"] == "heartbeat":
                     self.metrics["heartbeats_received"] += 1
-                    async with asyncio.timeout(self.timeout):
-                        await self.sink.touch(identity, boot, self.boot_id, True)
+                    await self._touch(identity, boot)
                     continue
                 if not stream.telemetry(message["payload"], self.metrics):
                     continue
@@ -316,6 +327,7 @@ class Collector:
                         inserted = await self.sink.save(message)
                 except Exception as exc:
                     self.metrics["storage_failures"] += 1
+                    self.metrics["telemetry_storage_failures"] += 1
                     raise ProtocolError("storage_unavailable") from exc
                 self.metrics["samples_saved" if inserted else "storage_duplicates"] += 1
                 self.event(
@@ -328,7 +340,12 @@ class Collector:
                     receipt_to_sink_seconds=loop.time() - receipt,
                 )
         except ProtocolError as exc:
-            self.metrics["protocol_rejections"] += 1
+            if str(exc) == "storage_unavailable":
+                self.metrics["connection_storage_rejections"] += 1
+            else:
+                self.metrics["protocol_rejections"] += 1
+                if incoming_telemetry:
+                    self.metrics["telemetry_protocol_rejections"] += 1
             self.event("connection_rejected", reason=str(exc))
         except TimeoutError:
             self.metrics["stale_connections"] += 1
@@ -337,8 +354,8 @@ class Collector:
             self.metrics["disconnects"] += 1
             self.event("connection_closed", spacecraft_id=identity)
         except Exception:
-            self.metrics["storage_failures"] += 1
-            self.event("connection_rejected", reason="storage_unavailable")
+            self.metrics["internal_errors"] += 1
+            self.event("connection_rejected", reason="collector_internal_failure")
         finally:
             if heartbeat_task is not None:
                 heartbeat_task.cancel()

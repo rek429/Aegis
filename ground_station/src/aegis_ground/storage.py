@@ -317,14 +317,14 @@ class Database:
                 query = query.where(
                     spacecraft.c.collector_boot_id == uuid.UUID(collector_boot)
                 )
+            values: dict[str, Any] = {
+                "connected": connected,
+                "collector_boot_id": uuid.UUID(collector_boot),
+            }
+            if connected:
+                values["last_message_at"] = func.clock_timestamp()
             async with self.engine.begin() as connection:
-                await connection.execute(
-                    query.values(
-                        connected=connected,
-                        collector_boot_id=uuid.UUID(collector_boot),
-                        last_message_at=func.clock_timestamp(),
-                    )
-                )
+                await connection.execute(query.values(**values))
 
         await self._retry(operation)
 

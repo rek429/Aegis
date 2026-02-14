@@ -74,7 +74,9 @@ def create_app(url: str) -> FastAPI:
     async def history(
         identity: Identity,
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
-        before_id: Annotated[int | None, Query(gt=0)] = None,
+        before_id: Annotated[
+            int | None, Query(gt=0, le=9_223_372_036_854_775_807)
+        ] = None,
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> dict[str, Any]:
