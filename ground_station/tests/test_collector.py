@@ -85,6 +85,43 @@ def test_partial_combined_duplicate_and_distinct_gap_counters(protocol):
     asyncio.run(scenario())
 
 
+def test_failed_handshake_does_not_hide_durable_checkpoint_on_retry(protocol):
+    class RecoveringSink(MemorySink):
+        failures = 1
+
+        async def begin_stream(self, identity, boot):
+            if self.failures:
+                self.failures -= 1
+                raise OSError("temporary_database_disconnect")
+            return 20, 10, 10_000_000
+
+    async def scenario():
+        sink = RecoveringSink()
+        collector = Collector(protocol, {IDENTITY: TOKEN}, sink)
+        port = await collector.start(port=0)
+        boot = str(uuid.uuid4())
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(frame(protocol.encode(message("hello", 21, boot))))
+            await writer.drain()
+            assert await asyncio.wait_for(reader.read(), 1) == b""
+            writer.close()
+            await writer.wait_closed()
+            assert not collector.histories[IDENTITY]
+            _, writer = await connect(protocol, port, boot, 22)
+            writer.write(frame(protocol.encode(message("telemetry", 23, boot, 11))))
+            await writer.drain()
+            await wait_for(lambda: sink.total == 1)
+            assert collector.metrics["telemetry_gaps"] == 0
+            assert collector.metrics["wire_gaps"] == 1
+            writer.close()
+            await writer.wait_closed()
+        finally:
+            await collector.close()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -261,6 +298,9 @@ def test_failed_sink_is_bounded_and_does_not_claim_saved_data(protocol):
             await writer.drain()
             await wait_for(lambda: collector.metrics["storage_failures"] == 1)
             assert collector.metrics["samples_saved"] == 0
+            assert collector.metrics["telemetry_storage_failures"] == 1
+            assert collector.metrics["connection_storage_rejections"] == 1
+            assert collector.metrics["protocol_rejections"] == 0
             writer.close()
             await writer.wait_closed()
         finally:

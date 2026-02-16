@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import json
-import os
 import uuid
 from pathlib import Path
 
@@ -11,12 +10,11 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from psycopg import sql
 from sqlalchemy import create_engine, text
 
 from aegis_ground.api import create_app
 from aegis_ground.protocol import ProtocolError
-from aegis_ground.storage import Database, database_url, metadata, migrate
+from aegis_ground.storage import Database, database_url, metadata
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = json.loads((ROOT / "protocols/fixtures/valid-messages.json").read_text())[2]
@@ -36,39 +34,6 @@ EXAMPLE = json.loads((ROOT / "protocols/fixtures/valid-messages.json").read_text
 def test_rejects_unrelated_remote_or_unsafe_database_configuration(value):
     with pytest.raises(ValueError):
         database_url(value)
-
-
-@pytest.fixture
-def isolated_database():
-    source = os.environ.get("AEGIS_TEST_DATABASE_URL")
-    if not source:
-        pytest.skip(
-            "Set AEGIS_TEST_DATABASE_URL to an explicit aegis_test_ database URL"
-        )
-    url = database_url(source)
-    if not url.database.startswith("aegis_test_"):
-        pytest.fail("Refusing a non-test database", pytrace=False)
-    name = "aegis_test_" + uuid.uuid4().hex
-    admin = create_engine(
-        url.set(database="postgres"),
-        isolation_level="AUTOCOMMIT",
-        hide_parameters=True,
-        connect_args={"connect_timeout": 3},
-    )
-    try:
-        with admin.connect() as connection:
-            connection.connection.driver_connection.execute(
-                sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
-            )
-        target = url.set(database=name)
-        migrate(target)
-        yield target
-    finally:
-        with admin.connect() as connection:
-            connection.connection.driver_connection.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name))
-            )
-        admin.dispose()
 
 
 def sample(boot, sequence):
