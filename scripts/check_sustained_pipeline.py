@@ -7,7 +7,7 @@ import os
 import time
 import uuid
 from datetime import UTC, datetime
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 import httpx
@@ -53,6 +53,7 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
     samples: list[float] = []
     api_times: list[float] = []
     summaries: dict[str, dict] = {}
+    counters: Counter[str] = Counter()
     peaks: dict[str, dict] = {}
     ready = asyncio.Event()
     diagnostics: deque[str] = deque(maxlen=8)
@@ -68,6 +69,7 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
     created = False
     db = Database(target)
     started = time.monotonic()
+    started_wall = time.time()
     start_utc = datetime.now(UTC).isoformat()
     try:
         with admin.connect() as connection:
@@ -126,17 +128,37 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             ) from exc
         await spawn("api", sys_executable(), "-m", "aegis_ground", "--api")
         async with httpx.AsyncClient(
-            base_url=f"http://127.0.0.1:{api_port}", timeout=5, trust_env=False
+            base_url=f"http://127.0.0.1:{api_port}",
+            timeout=5,
+            trust_env=False,
+            limits=httpx.Limits(
+                max_connections=2, max_keepalive_connections=2, keepalive_expiry=2
+            ),
         ) as http:
+
+            async def get(path: str) -> httpx.Response:
+                for attempt in range(2):
+                    try:
+                        return await http.get(path)
+                    except httpx.TransportError:
+                        counters["http_transport_failures"] += 1
+                        if attempt:
+                            raise
+                        counters["http_request_retries"] += 1
+                        await asyncio.sleep(0.1)
+                raise AssertionError("unreachable")
+
             async with asyncio.timeout(10):
                 while True:
                     try:
-                        if (await http.get("/api/v1/health/ready")).status_code == 200:
+                        if (await get("/api/v1/health/ready")).status_code == 200:
                             break
                     except httpx.TransportError:
                         pass
                     await asyncio.sleep(0.1)
             send_start = time.monotonic()
+            send_start_wall = time.time()
+            progress_at = send_start
             sender = await spawn(
                 "simulator",
                 str(binary),
@@ -150,6 +172,16 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             )
             async with asyncio.timeout(count / hz + 30):
                 while sender.returncode is None:
+                    if (
+                        abs(
+                            (time.time() - send_start_wall)
+                            - (time.monotonic() - send_start)
+                        )
+                        > 5
+                    ):
+                        raise RuntimeError(
+                            "host_clock_discontinuity_invalidates_sustained_profile"
+                        )
                     for label, child in children.items():
                         observation = resources(child.pid)
                         previous = peaks.setdefault(label, {})
@@ -158,10 +190,22 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
                         if label != "simulator" and child.returncode is not None:
                             raise RuntimeError("pipeline_process_exited")
                     tick = time.monotonic()
-                    response = await http.get("/api/v1/spacecraft/AEGIS-SAT-001/latest")
+                    response = await get("/api/v1/spacecraft/AEGIS-SAT-001/latest")
                     api_times.append(time.monotonic() - tick)
                     if response.status_code not in (200, 404):
                         raise RuntimeError("unexpected_api_failure")
+                    if time.monotonic() - progress_at >= 60:
+                        print(
+                            json.dumps(
+                                {
+                                    "event": "sustained_progress",
+                                    "rate_hz": hz,
+                                    "validated_saved_events": len(samples),
+                                }
+                            ),
+                            flush=True,
+                        )
+                        progress_at = time.monotonic()
                     await asyncio.sleep(min(1.0, count / hz))
             generation_and_drain_seconds = time.monotonic() - send_start
             if sender.returncode != 0:
@@ -215,7 +259,7 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             cursor = ""
             ids: set[int] = set()
             while True:
-                response = await http.get(
+                response = await get(
                     "/api/v1/spacecraft/AEGIS-SAT-001/telemetry?limit=500" + cursor
                 )
                 response.raise_for_status()
@@ -253,6 +297,8 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             "sampling": "k=1..N; t=k/rate; no t=0 sample",
             "generation_and_drain_seconds": generation_and_drain_seconds,
             "elapsed_seconds": time.monotonic() - started,
+            "wall_elapsed_seconds": time.time() - started_wall,
+            "harness_counters": dict(counters),
             "generated": sender_result["generated"],
             "transmitted_local_socket": sender_result["frames_sent"],
             "received_valid_telemetry_frames": metrics.get(
@@ -335,14 +381,50 @@ async def main() -> None:
         "git", "rev-parse", "HEAD", stdout=asyncio.subprocess.PIPE
     )
     commit, _ = await revision.communicate()
-    results = await asyncio.gather(
-        *(
-            asyncio.wait_for(
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    for hz, _ in profiles:
+        if args.output.with_name(
+            args.output.stem + f"-{hz}hz" + args.output.suffix
+        ).exists():
+            parser.error("profile_output_already_exists")
+
+    async def checked_profile(hz: int, count: int) -> dict:
+        try:
+            result = await asyncio.wait_for(
                 profile(args.binary.resolve(strict=True), values, hz, count),
                 timeout=count / hz + 90,
             )
-            for hz, count in profiles
+        except Exception as exc:
+            print(
+                json.dumps(
+                    {
+                        "event": "sustained_failed",
+                        "rate_hz": hz,
+                        "error_type": type(exc).__name__,
+                    }
+                ),
+                flush=True,
+            )
+            raise
+        destination = args.output.with_name(
+            args.output.stem + f"-{hz}hz" + args.output.suffix
         )
+        with destination.open("x", encoding="utf-8") as handle:
+            json.dump(result, handle, indent=2)
+        print(
+            json.dumps(
+                {
+                    "event": "sustained_completed",
+                    "rate_hz": hz,
+                    "persisted": result["persisted"],
+                }
+            ),
+            flush=True,
+        )
+        return result
+
+    results = await asyncio.gather(
+        *(checked_profile(hz, count) for hz, count in profiles)
     )
     report = {
         "revision": commit.decode().strip(),
