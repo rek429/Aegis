@@ -158,6 +158,9 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
                     await asyncio.sleep(0.1)
             send_start = time.monotonic()
             send_start_wall = time.time()
+            send_start_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+            max_wall_clock_offset = 0.0
+            max_guest_suspend_delta = 0.0
             progress_at = send_start
             sender = await spawn(
                 "simulator",
@@ -172,15 +175,20 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             )
             async with asyncio.timeout(count / hz + 30):
                 while sender.returncode is None:
-                    if (
-                        abs(
-                            (time.time() - send_start_wall)
-                            - (time.monotonic() - send_start)
-                        )
-                        > 5
-                    ):
+                    elapsed = time.monotonic() - send_start
+                    max_wall_clock_offset = max(
+                        max_wall_clock_offset,
+                        abs((time.time() - send_start_wall) - elapsed),
+                    )
+                    max_guest_suspend_delta = max(
+                        max_guest_suspend_delta,
+                        time.clock_gettime(time.CLOCK_BOOTTIME)
+                        - send_start_boot
+                        - elapsed,
+                    )
+                    if max_guest_suspend_delta > 5:
                         raise RuntimeError(
-                            "host_clock_discontinuity_invalidates_sustained_profile"
+                            "guest_suspend_invalidates_sustained_profile"
                         )
                     for label, child in children.items():
                         observation = resources(child.pid)
@@ -298,6 +306,8 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             "generation_and_drain_seconds": generation_and_drain_seconds,
             "elapsed_seconds": time.monotonic() - started,
             "wall_elapsed_seconds": time.time() - started_wall,
+            "max_wall_vs_monotonic_offset_seconds": max_wall_clock_offset,
+            "max_guest_suspend_delta_seconds": max_guest_suspend_delta,
             "harness_counters": dict(counters),
             "generated": sender_result["generated"],
             "transmitted_local_socket": sender_result["frames_sent"],
