@@ -127,6 +127,75 @@ insertion timestamp, not a measured TCP-arrival/commit latency. History uses a
 descending ID cursor capped at 500 rows; latest selects the highest telemetry
 sequence for the active boot.
 
+The read API now includes independent telemetry and connection freshness evidence.
+Its registered-spacecraft list contains identities durably registered by an
+accepted handshake; it is not a directory of provisioned-but-never-seen tokens.
+`freshness.telemetry_age_seconds` measures age of the last durable observation;
+`connection_age_seconds` measures age of database-recorded evidence of a validated
+frame/handshake (recorded during storage, not exact socket-arrival time). Each is
+classified using a five-second threshold. A heartbeat refreshes connection
+evidence without making old telemetry fresh. Graceful disconnect marks the
+connection disconnected; a crashed collector's evidence expires as stale.
+These persisted ages use the database UTC clock, unlike monotonic socket
+deadlines, and assume a reasonably stable local clock. They are observations,
+not proof that a peer remains connected at the instant of an HTTP response.
+
+Historical queries accept timezone-aware `start` (inclusive) and `end`
+(exclusive), applied to database insertion time. Cursor and time filters can be
+combined. Limits are 1..500; cursors are positive signed 64-bit IDs. Invalid
+identities, bounds, naive timestamps and reversed/empty time ranges return 422;
+unknown spacecraft/detail/latest returns 404. Empty history returns a bounded
+empty page. Unsupported writes are rejected; no write routes were added.
+
+Apply the additive `0002_freshness` migration explicitly when upgrading from the
+initial pipeline. It preserves existing telemetry. Connection-state writes are
+scoped to the active spacecraft boot; an old collector cannot disconnect a newer
+collector owner. This remains a single-collector architecture, not a multi-writer
+leader-election design.
+
+## Database outage policy
+
+Each transactional, idempotent storage operation gets at most three attempts,
+each bounded to 1.25 seconds, separated by 0.1 and 0.2 seconds. The outer collector
+sink deadline remains five seconds. Transient connection errors/timeouts retry;
+semantic conflicts do not. Unique sample identity/content checks make retrying an
+uncertain commit safe. A retry may discover an already committed row, so diagnostic
+insert/duplicate counts alone are not an authoritative generated-to-durable ledger.
+
+Exhaustion closes the spacecraft stream; the simulator reconnects with its existing
+bounded exponential backoff. The collector awaits storage rather than creating an
+unbounded ingestion queue. Socket buffers apply backpressure; independently paced
+physics continues and the bounded sender queue drops oldest unsent snapshots.
+An in-flight sample can be lost even after a complete local socket write. Sender
+drop counters, collector rejections, observed sequence gaps and final durable ID
+comparison measure different boundaries and must not be added as independent loss
+counts. The definitive missing count is generated IDs absent from the database
+after drain. No sender spool or message broker was added.
+
+Collector diagnostic counters are process-local. A killed process has no reliable
+final counter summary; durable records/high-water marks survive, but volatile
+control-frame history and counters do not. Failed database handshakes do not
+create cached streams or evict valid history; successful reconnects merge durable
+offsets before accepting fresh sequence numbers.
+
+## Actual handshake security
+
+The collector compares a provisioned per-spacecraft random bearer token using
+constant-time comparison, and validates the declared identity against its
+allowlist. This verifies possession of a local shared secret, rather than merely
+trusting a spacecraft name. It is **not** a signed challenge/response protocol or
+mutually authenticated encrypted channel. The token is sent as plaintext inside
+the loopback hello frame; there is no TLS, server authentication, nonce or replay
+resistance against a party that obtains it. Boot UUIDs and sequence numbers are
+ordering/session labels, not credentials. A captured token permits impersonation.
+
+Both interfaces remain restricted to trusted loopback access. Local hostile
+processes/privileged users are outside this development trust boundary. Existing
+16 KiB frame, 16-connection, cache, socket, queue and deadline limits remain in
+place. Do not expose this transport remotely as if it provided cryptographic peer
+authentication. Later operator security and remote transport design remain separate
+work; Phase 4 adds no command execution.
+
 Only local `postgresql+psycopg` URLs scoped to `aegis` or guarded `aegis_test_…`
 databases are accepted. The pool has two connections/no overflow with bounded
 connect/acquisition/statement/lock waits. The read-only API binds to loopback,
@@ -155,3 +224,58 @@ The local Compose role has the create/drop permission needed for testing; it is
 not a production role design. Development data/volumes are not reset. This short
 functional check does not establish the planned 600-sample real-time acceptance
 run or performance/soak targets. See verification.
+
+The sustained harness runs the actual wall-paced 600-sample/1 Hz and
+18,000-sample/10 Hz profiles concurrently in **separate** disposable databases,
+with independent collector/API/simulator processes for each. Use `--profile
+baseline` or `--profile soak` for isolated runs instead of `both`:
+
+```bash
+~/.venvs/aegis/bin/python scripts/check_sustained_pipeline.py --binary /tmp/aegis-build-release/simulator/aegis-simulator --env-file .env --profile both --output outputs/sustained.json
+```
+
+It generates exactly k=1..N at simulation times k/rate, with no t=0 sample.
+Every durable payload is compared with an independent unpaced model replay, and
+every row is also retrieved through paginated HTTP. Reports distinguish sender
+generation/local writes/drops, collector validation/saves/duplicates/rejections,
+durable IDs and missing IDs. Timings include sampled sink operation latency
+(after validation, not full receipt-to-commit latency), HTTP latest-query latency,
+nominal one-second sampled per-process RSS/CPU, and database size. Sender output
+records queue high-water, sample deadline lateness above 10 ms, and maximum
+observed sample lateness. Late deadlines never change the expected sample count.
+Overall elapsed generation/drain observation includes polling overhead up to one
+poll interval and HTTP time; it is not exact final-sample scheduling latency.
+
+Repeat failure/restart behavior separately:
+
+```bash
+~/.venvs/aegis/bin/python scripts/check_recovery_pipeline.py --binary /tmp/aegis-build-release/simulator/aegis-simulator --env-file .env --output outputs/recovery.json
+```
+
+This creates a bounded local PostgreSQL proxy for only the disposable experiment.
+It closes those connections and rejects them for 18 seconds; it never stops the
+database container or interrupts development/other test databases. It also
+restarts the API, kills/restarts the collector, starts a new simulator boot and
+injects a repeated actual model payload followed by a decreasing wire sequence.
+It verifies bounded overflow, consistent durable history, no latest-state
+regression, sanitized readiness failure and database-independent liveness.
+The full enabled pytest suite repeats this real-process experiment. The sustained
+profiles remain explicit long-running acceptance commands rather than every-push
+CI jobs. Reports are ignored generated output; existing report files are never
+overwritten.
+
+Completed long profiles are saved independently as `<output-stem>-1hz.json` and
+`<output-stem>-10hz.json` before the combined report is written. Read-only HTTP
+probes retry transport errors at most once and report both failures and retries;
+HTTP error responses are not silently retried. Client keep-alive expiry is shorter
+than the API expiry. A boot-clock versus monotonic discontinuity greater than five
+seconds invalidates a sustained run as guest suspend. UTC versus monotonic
+divergence is recorded rather than treated as suspend, because UTC corrections
+can occur in WSL. Independently sample host uptime/availability when verifying
+continuous host operation across VM pauses. Keep the host available for the full run; aborted runs
+must remain recorded as incomplete rather than counted as passing evidence.
+HTTP transport counters include expected connection refusals during initial API
+readiness polling as well as later transport failures. They do not by themselves
+establish how many failures occurred after readiness; latency samples cover
+post-readiness latest queries. Interpret those counters alongside the durable
+telemetry ledger and report this measurement boundary.

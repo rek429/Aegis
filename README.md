@@ -12,6 +12,12 @@ and can store telemetry in PostgreSQL. A separate FastAPI process exposes read-o
 stored telemetry. The dashboard remains a starter; remote commands, operator
 authentication, full fault recovery and live dashboard integration are not implemented.
 
+The read API includes connection/telemetry freshness, bounded cursor pagination
+and timezone-aware history filters. Storage operations retry transient failures
+within a fixed budget; prolonged outages can lose samples and report explicit
+drop/rejection counters. [Networking](docs/networking.md) describes the actual
+local bearer-token security boundary and repeatable reliability experiments.
+
 This is a software simulation with simplified models, not flight software or a
 connection to real spacecraft. No paid services or satellite hardware are needed.
 

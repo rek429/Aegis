@@ -57,6 +57,30 @@ Run the independent-process demonstrations from [networking](networking.md):
 Both require an existing C++ binary, and the latter requires running PostgreSQL.
 These short tests do not replace the real-time acceptance and soak profiles below.
 
+Phase 4 recovery coverage includes a real local PostgreSQL connection fault
+injector, collector crash/restart, API restart, simulator/new-boot restart,
+bounded sender overflow and duplicate/decreasing-wire-sequence rejection. It
+closes only the experiment's own proxied connections; it never stops the shared
+database container. The experiment compares generated IDs with durable rows and
+asserts fresh durable recovery within ten seconds. Volatile counters from a
+killed collector are explicitly marked unobservable.
+
+Freshness tests independently exercise a live connection without telemetry,
+expired collector evidence, heartbeat renewal without newer telemetry and a
+graceful disconnect. HTTP checks cover registered spacecraft, health, 404/405/422
+responses, signed-64-bit cursor bounds, timezone-aware inclusive-start/exclusive-end
+history filters and invalid ranges. Retry tests distinguish transient storage
+errors from semantic failures. A failed-handshake regression checks that durable
+offsets are restored before gap counting on a subsequent reconnect.
+
+The explicit long-run acceptance command is `scripts/check_sustained_pipeline.py`;
+see [operation and sampling methodology](networking.md#repeatable-verification).
+Use its `smoke` profile to verify the harness quickly, then `baseline`, `soak`, or
+`both` for real wall-paced runs. Each report compares every complete payload to
+an independent model replay and traverses the durable ledger through HTTP pages.
+The two long profiles may run concurrently in isolated databases; record this
+shared-host contention when interpreting timing/resource measurements.
+
 The CLI test checks exact diagnostic output and rejection of malformed, zero,
 negative, excessive and overflowing inputs. Unit tests cover clock invariants,
 accumulation, reset, and overflow without relying on release-disabled assertions.

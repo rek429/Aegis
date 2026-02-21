@@ -46,6 +46,12 @@ ground process boot. No command is accepted before handshake completion. One
 active connection per spacecraft; a second is rejected until the first closes.
 Boot IDs label sessions and are not authentication credentials.
 
+The checked token is a local bearer credential, not a cryptographic signature or
+encrypted/mutually authenticated transport. It is compared in constant time but
+sent in plaintext; anyone obtaining it can replay it. See the
+[actual security properties](networking.md#actual-handshake-security) and retain
+the trusted loopback deployment boundary.
+
 Both peers advertise `telemetry-v1` and `heartbeat-v1`. The schema reserves optional
 `commands-v1` for later command negotiation; this implementation advertises only
 the two implemented capabilities and never executes network commands.
