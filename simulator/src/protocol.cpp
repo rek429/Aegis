@@ -299,6 +299,8 @@ Json Protocol::decode(std::string_view raw) const {
     const auto &payload = message.at("payload");
     if (kind == "command") {
         utc_valid(payload.at("expires_at").get<std::string>());
+        if (payload.contains("created_at"))
+            utc_valid(payload.at("created_at").get<std::string>());
     }
     if (kind == "telemetry") {
         double norm_squared = 0;

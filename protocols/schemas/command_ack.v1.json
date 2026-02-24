@@ -82,6 +82,68 @@
                       "type": "string",
                       "pattern": "^[A-Za-z0-9_-]{1,64}(?![\\s\\S])",
                       "maxLength": 64
+                    },
+                    "simulation_time_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 31536000000000
+                    },
+                    "applied_at_simulation_time_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 31536000000000
+                    },
+                    "physics_step_us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000
+                    },
+                    "applied_commands": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "telemetry_drops": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "pending_commands": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 32
+                    },
+                    "queue_depth": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 256
+                    },
+                    "telemetry_overflow_latched": {
+                      "type": "boolean"
+                    },
+                    "fault_active": {
+                      "type": "boolean"
+                    },
+                    "battery_percent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "temperature_c": {
+                      "type": "number",
+                      "minimum": -270.15,
+                      "maximum": 726.85
+                    },
+                    "supported_faults": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "telemetry_overflow"
+                        ]
+                      },
+                      "maxItems": 1,
+                      "uniqueItems": true
                     }
                   },
                   "required": [],
@@ -100,7 +162,59 @@
             "reason_code",
             "result"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "oneOf": [
+                {
+                  "properties": {
+                    "status": {
+                      "const": "accepted"
+                    },
+                    "reason_code": {
+                      "type": "null"
+                    },
+                    "result": {
+                      "type": "null"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "status": {
+                      "const": "applied"
+                    },
+                    "reason_code": {
+                      "type": "null"
+                    },
+                    "result": {
+                      "type": "object"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "status": {
+                      "const": "rejected"
+                    },
+                    "reason_code": {
+                      "enum": [
+                        "unsupported",
+                        "expired",
+                        "invalid_arguments",
+                        "wrong_boot",
+                        "not_authorized",
+                        "busy"
+                      ]
+                    },
+                    "result": {
+                      "type": "null"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
         },
         "source": {
           "const": "spacecraft"

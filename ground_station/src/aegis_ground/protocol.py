@@ -156,6 +156,8 @@ class Protocol:
         payload = value["payload"]
         if kind == "command":
             _utc(payload["expires_at"])
+            if "created_at" in payload:
+                _utc(payload["created_at"])
         if kind == "telemetry":
             norm = math.sqrt(sum(x * x for x in payload["attitude"].values()))
             if abs(norm - 1.0) > 1e-9:
