@@ -94,4 +94,11 @@ void Spacecraft::set_mode(Mode target) {
 
 void Spacecraft::set_attitude(Quaternion orientation) { state_.attitude = normalized(orientation); }
 
+void Spacecraft::set_telemetry_rate(std::uint32_t hz) {
+    auto candidate = config_;
+    candidate.telemetry_hz = hz;
+    candidate.validate();
+    config_.telemetry_hz = hz;
+}
+
 } // namespace aegis::simulation

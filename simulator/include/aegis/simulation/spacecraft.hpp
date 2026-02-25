@@ -26,6 +26,7 @@ class Spacecraft {
     [[nodiscard]] const Config &config() const noexcept;
     [[nodiscard]] double solar_calibration_factor() const noexcept;
     void set_mode(Mode target);
+    void set_telemetry_rate(std::uint32_t hz);
     void set_attitude(Quaternion orientation);
 
   private:
