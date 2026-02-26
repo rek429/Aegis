@@ -13,7 +13,7 @@ int run_stream_cli(int argc, char *argv[]) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
         std::cout << "Usage: aegis-simulator --stream [--host IP] [--port N] [--samples N]\n"
                      "       [--config FILE] [--telemetry-hz N] [--seed N] [--queue-capacity N]\n"
-                     "       [--schemas DIR]\n"
+                     "       [--schemas DIR] [--enable-commands]\n"
                      "Requires AEGIS_SPACECRAFT_TOKEN. Samples 0 (default) runs until stopped.\n"
                      "Physics is wall-paced independently of bounded TCP transmission.\n";
         return 0;
@@ -22,13 +22,23 @@ int run_stream_cli(int argc, char *argv[]) {
                                            "--config",         "--telemetry-hz", "--seed",
                                            "--queue-capacity", "--schemas"};
     std::map<std::string_view, std::string_view> arguments;
-    for (int index = 1; index < argc; index += 2) {
+    bool commands = false;
+    for (int index = 1; index < argc;) {
+        if (std::string_view(argv[index]) == "--enable-commands") {
+            if (commands)
+                throw protocol::Error("invalid_stream_arguments");
+            commands = true;
+            ++index;
+            continue;
+        }
         if (index + 1 >= argc || !known.contains(argv[index]) ||
             !arguments.emplace(argv[index], argv[index + 1]).second) {
             throw protocol::Error("invalid_stream_arguments");
         }
+        index += 2;
     }
     Options options;
+    options.enable_commands = commands;
     const char *token = std::getenv("AEGIS_SPACECRAFT_TOKEN");
     if (token == nullptr) {
         throw protocol::Error("AEGIS_SPACECRAFT_TOKEN_required");

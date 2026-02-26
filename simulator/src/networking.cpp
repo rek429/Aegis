@@ -1,3 +1,4 @@
+#include "aegis/commands/engine.hpp"
 #include "aegis/networking/client.hpp"
 #include "aegis/simulation/spacecraft.hpp"
 #include "aegis/simulation/telemetry.hpp"
@@ -10,6 +11,7 @@
 #include <deque>
 #include <fcntl.h>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <netinet/in.h>
 #include <poll.h>
@@ -198,8 +200,10 @@ int stream(const Options &options) {
     }
     const protocol::Protocol protocol(options.schema_dir);
     const auto boot = protocol::boot_uuid();
-    const auto hello_payload =
-        Json{{"token", options.token}, {"capabilities", {"telemetry-v1", "heartbeat-v1"}}};
+    auto capabilities = Json::array({"telemetry-v1", "heartbeat-v1"});
+    if (options.enable_commands)
+        capabilities.push_back("commands-v1");
+    const auto hello_payload = Json{{"token", options.token}, {"capabilities", capabilities}};
     static_cast<void>(protocol.envelope("hello", options.simulation.spacecraft_id, "spacecraft",
                                         boot, 1, hello_payload));
     simulation::Spacecraft craft(options.simulation);
@@ -215,6 +219,10 @@ int stream(const Options &options) {
         }
     } restore{old_int, old_term};
     Queue queue;
+    const auto command_engine =
+        options.enable_commands
+            ? std::make_unique<commands::Engine>(protocol, options.simulation.spacecraft_id, boot)
+            : nullptr;
     std::jthread producer([&](std::stop_token stop) {
         try {
             const auto beginning = Clock::now();
@@ -229,6 +237,14 @@ int stream(const Options &options) {
                 }
                 if (stop.stop_requested() || interrupted.load()) {
                     break;
+                }
+                if (command_engine) {
+                    std::size_t depth{};
+                    {
+                        std::lock_guard lock(queue.mutex);
+                        depth = queue.data.size();
+                    }
+                    command_engine->step(craft, queue.dropped.load(), depth);
                 }
                 if (auto sample = craft.advance()) {
                     std::lock_guard lock(queue.mutex);
@@ -301,6 +317,11 @@ int stream(const Options &options) {
                 throw Error("invalid_handshake");
             }
             const auto ground_boot = ack.at("boot_id");
+            const auto &ground_capabilities = ack.at("payload").at("capabilities");
+            const bool commands_negotiated =
+                options.enable_commands &&
+                std::find(ground_capabilities.begin(), ground_capabilities.end(), "commands-v1") !=
+                    ground_capabilities.end();
             auto ground_sequence = ack.at("sequence").get<std::uint64_t>();
             auto last_ground = Clock::now();
             auto last_sent = Clock::now();
@@ -319,14 +340,24 @@ int stream(const Options &options) {
                     const auto response =
                         protocol.decode(read_frame(socket.fd(), last_ground + 5s, cancelled));
                     const auto sequence = response.at("sequence").get<std::uint64_t>();
-                    if (response.at("message_type") != "heartbeat" ||
-                        response.at("source") != "ground" ||
+                    if (response.at("source") != "ground" ||
                         response.at("spacecraft_id") != options.simulation.spacecraft_id ||
                         response.at("boot_id") != ground_boot || sequence <= ground_sequence) {
                         throw Error("unexpected_ground_message");
                     }
                     ground_sequence = sequence;
                     last_ground = Clock::now();
+                    if (response.at("message_type") == "command" && commands_negotiated) {
+                        send("command_ack", command_engine->submit(response));
+                    } else if (response.at("message_type") != "heartbeat") {
+                        throw Error("unexpected_ground_message");
+                    }
+                }
+                if (command_engine) {
+                    for (auto &result : command_engine->take_results()) {
+                        if (commands_negotiated)
+                            send("command_ack", std::move(result));
+                    }
                 }
                 std::optional<simulation::Telemetry> pending;
                 {

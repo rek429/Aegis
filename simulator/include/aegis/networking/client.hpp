@@ -23,6 +23,7 @@ struct Options {
     std::uint64_t samples{}; // Zero: continue until stopped or a model limit is reached.
     std::filesystem::path schema_dir{"protocols/schemas"};
     std::string token;
+    bool enable_commands{false};
 };
 
 int stream(const Options &options);
