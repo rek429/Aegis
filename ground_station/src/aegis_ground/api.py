@@ -1,9 +1,11 @@
 """Read-only loopback API for the minimum stored-telemetry pipeline."""
 
 import asyncio
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path as FilePath
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
@@ -15,7 +17,14 @@ from aegis_ground.storage import Database
 Identity = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}\z")]
 
 
-def create_app(url: str) -> FastAPI:
+def create_app(
+    url: str,
+    *,
+    command_token: str | None = None,
+    command_origin: str = "http://127.0.0.1:8100",
+    schema_dir: FilePath = FilePath("protocols/schemas"),
+    command_clock: Callable[[], float] = time.monotonic,
+) -> FastAPI:
     database = Database(url)
 
     @asynccontextmanager
@@ -26,6 +35,17 @@ def create_app(url: str) -> FastAPI:
             await database.close()
 
     app = FastAPI(title="AEGIS ground station", version="0.1.0", lifespan=lifespan)
+    if command_token is not None:
+        from aegis_ground.command_api import router
+        from aegis_ground.commands import CommandError
+
+        @app.exception_handler(CommandError)
+        async def command_error(_: Request, exc: CommandError) -> JSONResponse:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+        app.include_router(
+            router(database, command_token, command_origin, schema_dir, command_clock)
+        )
 
     @app.middleware("http")
     async def bounded_request(request: Request, call_next: Any) -> Any:
