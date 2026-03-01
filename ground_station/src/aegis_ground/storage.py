@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
     Table,
@@ -103,6 +104,79 @@ Index(
     telemetry.c.telemetry_sequence.desc(),
 )
 
+commands = Table(
+    "commands",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("command_id", UUID(as_uuid=True), nullable=False, unique=True),
+    Column("spacecraft_id", String(32), ForeignKey("spacecraft.id"), nullable=False),
+    Column("target_boot_id", UUID(as_uuid=True), nullable=False),
+    Column("name", String(32), nullable=False),
+    Column("arguments", JSONB, nullable=False),
+    Column("fingerprint", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("status_at", DateTime(timezone=True), nullable=False),
+    Column("reason_code", String(64)),
+    Column("result", JSONB),
+    Column("owner_boot_id", UUID(as_uuid=True)),
+    Column("attempt_count", Integer, nullable=False, server_default="0"),
+    Column("first_sent_at", DateTime(timezone=True)),
+    Column("next_attempt_at", DateTime(timezone=True)),
+    Column("outcome_deadline", DateTime(timezone=True)),
+    Column("late_result", Boolean, nullable=False, server_default="false"),
+    CheckConstraint(
+        "status IN ('queued','sent','accepted','applied',"
+        "'rejected','timed_out','unknown')",
+        name="ck_command_status",
+    ),
+    CheckConstraint("attempt_count BETWEEN 0 AND 3", name="ck_command_attempts"),
+    CheckConstraint(
+        "expires_at > created_at AND expires_at <= created_at + interval '60 seconds'",
+        name="ck_command_lifetime",
+    ),
+    CheckConstraint("jsonb_typeof(arguments) = 'object'", name="ck_command_arguments"),
+)
+Index(
+    "ix_commands_dispatch", commands.c.spacecraft_id, commands.c.status, commands.c.id
+)
+command_attempts = Table(
+    "command_attempts",
+    metadata,
+    Column("attempt_id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "command_id",
+        UUID(as_uuid=True),
+        ForeignKey("commands.command_id"),
+        nullable=False,
+    ),
+    Column("ordinal", Integer, nullable=False),
+    Column("collector_boot_id", UUID(as_uuid=True), nullable=False),
+    Column("prepared_at", DateTime(timezone=True), nullable=False),
+    Column("socket_written_at", DateTime(timezone=True)),
+    Column("wire_sequence", BigInteger),
+    UniqueConstraint("command_id", "ordinal", name="uq_command_attempt_ordinal"),
+    CheckConstraint("ordinal BETWEEN 1 AND 3", name="ck_attempt_ordinal"),
+)
+command_events = Table(
+    "command_events",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column(
+        "command_id",
+        UUID(as_uuid=True),
+        ForeignKey("commands.command_id"),
+        nullable=False,
+    ),
+    Column("from_status", String(16)),
+    Column("to_status", String(16), nullable=False),
+    Column("reason_code", String(64)),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Column("details", JSONB, nullable=False),
+)
+Index("ix_command_events_identity", command_events.c.command_id, command_events.c.id)
+
 
 def database_url(value: str | URL) -> URL:
     try:
@@ -154,7 +228,7 @@ class Database:
             revision = await connection.scalar(
                 text("SELECT version_num FROM alembic_version")
             )
-            return revision == "0002_freshness"
+            return revision == "0003_commands"
 
     async def _retry(self, operation: Callable[[], Awaitable[T]]) -> T:
         # Every operation is transactional/idempotent, including uncertain commit
