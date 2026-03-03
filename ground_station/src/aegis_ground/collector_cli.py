@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from aegis_ground.collector import Collector, MemorySink, Sink
+from aegis_ground.command_api import enabled
+from aegis_ground.commands import CommandStore
 from aegis_ground.config import Settings
 from aegis_ground.protocol import Message, Protocol
 from aegis_ground.storage import Database
@@ -49,6 +51,9 @@ class StructuredLog:
 
 async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
     settings = Settings.from_environment(values)
+    controls = enabled(values)
+    if controls and not values.get("AEGIS_DATABASE_URL"):
+        raise ValueError("commands_require_durable_database")
     token = values.get("AEGIS_SPACECRAFT_TOKEN", "")
     identity = values.get("AEGIS_SPACECRAFT_ID", "AEGIS-SAT-001")
     collector = Collector(Protocol(schema_dir), {identity: token}, MemorySink())
@@ -66,6 +71,9 @@ async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
             raise
     sink: Sink = database if database is not None else MemorySink()
     collector.sink = sink
+    if controls:
+        assert database is not None
+        collector.command_store = CommandStore(database, collector.protocol)
     log = StructuredLog()
     collector.emit = lambda event: log.emit(
         {**event, "storage": "postgres" if database else "memory"}

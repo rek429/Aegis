@@ -1,4 +1,4 @@
-"""Bounded, authenticated loopback telemetry collector; no command execution."""
+"""Bounded loopback collector with explicitly enabled durable command dispatch."""
 
 import asyncio
 import hmac
@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 from typing import Protocol as TypingProtocol
 
+from aegis_ground.commands import CommandStore
 from aegis_ground.protocol import (
     MAX_PAYLOAD,
     Checkpoint,
@@ -116,6 +117,7 @@ class Collector:
         heartbeat_interval: float = 1.0,
         connection_limit: int = 16,
         emit: Callable[[Message], None] | None = None,
+        command_store: CommandStore | None = None,
     ) -> None:
         if not 1 <= len(tokens) <= 16 or not 1 <= connection_limit <= 16:
             raise ValueError("invalid_collector_limits")
@@ -133,6 +135,8 @@ class Collector:
         self.heartbeat_interval = heartbeat_interval
         self.connection_limit = connection_limit
         self.emit = emit
+        self.command_store = command_store
+        self._maintenance_task: asyncio.Task[None] | None = None
         self.boot_id = str(uuid.uuid4())
         self.metrics: Counter[str] = Counter()
         self.histories: dict[str, OrderedDict[str, StreamState]] = {
@@ -140,6 +144,7 @@ class Collector:
         }
         self.active: dict[str, asyncio.StreamWriter] = {}
         self._writers: set[asyncio.StreamWriter] = set()
+        self._write_locks: dict[asyncio.StreamWriter, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._out_sequences: Counter[str] = Counter()
         self.server: asyncio.Server | None = None
@@ -159,7 +164,19 @@ class Collector:
         )
         actual_port = int(self.server.sockets[0].getsockname()[1])
         self.event("collector_ready", host=host, port=actual_port, boot_id=self.boot_id)
+        if self.command_store is not None:
+            self._maintenance_task = asyncio.create_task(self._maintain_commands())
         return actual_port
+
+    async def _maintain_commands(self) -> None:
+        assert self.command_store is not None
+        while True:
+            try:
+                await self.command_store.maintain(self.boot_id)
+            except Exception:
+                self.metrics["command_maintenance_failures"] += 1
+                self.event("command_storage_unavailable")
+            await asyncio.sleep(0.5)
 
     def _accept(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -169,6 +186,7 @@ class Collector:
             writer.close()
             return
         self._writers.add(writer)
+        self._write_locks[writer] = asyncio.Lock()
         transport_socket = writer.get_extra_info("socket")
         if transport_socket is not None:
             transport_socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32_768)
@@ -194,24 +212,69 @@ class Collector:
         )
 
     async def _heartbeats(
-        self, identity: str, stream: StreamState, writer: asyncio.StreamWriter
+        self,
+        identity: str,
+        stream: StreamState,
+        writer: asyncio.StreamWriter,
     ) -> None:
+        write_lock = self._write_locks[writer]
         try:
             while True:
                 await asyncio.sleep(self.heartbeat_interval)
-                raw = self._envelope(
-                    identity,
-                    "heartbeat",
-                    {
-                        "last_telemetry_sequence": stream.last_telemetry,
-                        "dropped_telemetry": 0,
-                    },
-                )
-                await write_frame(
-                    writer, raw, asyncio.get_running_loop().time() + self.timeout
-                )
+                async with write_lock:
+                    raw = self._envelope(
+                        identity,
+                        "heartbeat",
+                        {
+                            "last_telemetry_sequence": stream.last_telemetry,
+                            "dropped_telemetry": 0,
+                        },
+                    )
+                    await write_frame(
+                        writer, raw, asyncio.get_running_loop().time() + self.timeout
+                    )
                 self.metrics["heartbeats_sent"] += 1
         except (ConnectionError, TimeoutError):
+            writer.close()
+
+    async def _dispatch(
+        self,
+        identity: str,
+        boot: str,
+        writer: asyncio.StreamWriter,
+        write_lock: asyncio.Lock,
+    ) -> None:
+        assert self.command_store is not None
+        try:
+            while True:
+                async with asyncio.timeout(self.timeout):
+                    attempt = await self.command_store.claim(
+                        identity, boot, self.boot_id
+                    )
+                    if attempt is not None:
+                        async with write_lock:
+                            if await self.command_store.authorized(
+                                attempt["attempt_id"], identity, boot, self.boot_id
+                            ):
+                                raw = self._envelope(
+                                    identity, "command", attempt["payload"]
+                                )
+                                sequence = self._out_sequences[identity]
+                                await write_frame(
+                                    writer,
+                                    raw,
+                                    asyncio.get_running_loop().time() + self.timeout,
+                                )
+                            else:
+                                continue
+                        await self.command_store.written(
+                            attempt["attempt_id"], sequence
+                        )
+                        self.metrics["command_attempts_written"] += 1
+                await asyncio.sleep(0.1)
+        except Exception:
+            self.metrics["command_dispatch_failures"] += 1
+            self.event("command_dispatch_interrupted", spacecraft_id=identity)
             writer.close()
 
     async def _touch(self, identity: str, boot: str) -> None:
@@ -227,6 +290,8 @@ class Collector:
     ) -> None:
         identity: str | None = None
         heartbeat_task: asyncio.Task[None] | None = None
+        dispatcher_task: asyncio.Task[None] | None = None
+        write_lock = self._write_locks[writer]
         incoming_telemetry = False
         loop = asyncio.get_running_loop()
         last_valid = loop.time()
@@ -276,6 +341,13 @@ class Collector:
                 raise ProtocolError("duplicate_handshake")
             self.active[identity] = writer
             await self._touch(identity, boot)
+            command_capable = (
+                self.command_store is not None
+                and "commands-v1" in hello["payload"]["capabilities"]
+            )
+            capabilities = ["telemetry-v1", "heartbeat-v1"]
+            if command_capable:
+                capabilities.append("commands-v1")
             await write_frame(
                 writer,
                 self._envelope(
@@ -284,7 +356,7 @@ class Collector:
                     {
                         "accepted": True,
                         "spacecraft_boot_id": boot,
-                        "capabilities": ["telemetry-v1", "heartbeat-v1"],
+                        "capabilities": capabilities,
                     },
                 ),
                 loop.time() + self.timeout,
@@ -295,6 +367,10 @@ class Collector:
             heartbeat_task = asyncio.create_task(
                 self._heartbeats(identity, stream, writer)
             )
+            if command_capable:
+                dispatcher_task = asyncio.create_task(
+                    self._dispatch(identity, boot, writer, write_lock)
+                )
             while True:
                 incoming_telemetry = False
                 message = self.protocol.decode(
@@ -309,11 +385,33 @@ class Collector:
                     or message["source"] != "spacecraft"
                 ):
                     raise ProtocolError("identity_changed")
-                if message["message_type"] not in ("telemetry", "heartbeat"):
+                allowed = (
+                    ("telemetry", "heartbeat", "command_ack")
+                    if command_capable
+                    else ("telemetry", "heartbeat")
+                )
+                if message["message_type"] not in allowed:
                     raise ProtocolError("unexpected_message")
                 if not stream.wire(message, self.metrics):
                     continue
                 last_valid = loop.time()
+                if message["message_type"] == "command_ack":
+                    assert self.command_store is not None
+                    try:
+                        async with asyncio.timeout(self.timeout):
+                            known = await self.command_store.acknowledge(
+                                identity, boot, message
+                            )
+                    except ProtocolError:
+                        raise
+                    except Exception as exc:
+                        self.metrics["storage_failures"] += 1
+                        raise ProtocolError("storage_unavailable") from exc
+                    self.metrics[
+                        "command_acks" if known else "unsolicited_command_acks"
+                    ] += 1
+                    await self._touch(identity, boot)
+                    continue
                 if message["message_type"] == "heartbeat":
                     self.metrics["heartbeats_received"] += 1
                     await self._touch(identity, boot)
@@ -357,6 +455,9 @@ class Collector:
             self.metrics["internal_errors"] += 1
             self.event("connection_rejected", reason="collector_internal_failure")
         finally:
+            if dispatcher_task is not None:
+                dispatcher_task.cancel()
+                await asyncio.gather(dispatcher_task, return_exceptions=True)
             if heartbeat_task is not None:
                 heartbeat_task.cancel()
                 await asyncio.gather(heartbeat_task, return_exceptions=True)
@@ -375,6 +476,7 @@ class Collector:
             except (ConnectionError, TimeoutError):
                 pass
             self._writers.discard(writer)
+            self._write_locks.pop(writer, None)
 
     async def disconnect_all(self) -> None:
         for writer in list(self._writers):
@@ -383,10 +485,18 @@ class Collector:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
     async def close(self) -> None:
+        if self._maintenance_task is not None:
+            self._maintenance_task.cancel()
+            await asyncio.gather(self._maintenance_task, return_exceptions=True)
         if self.server is not None:
             self.server.close()
-            await self.server.wait_closed()
+        # Newer asyncio servers wait for client transports too. Close/cancel
+        # clients before awaiting the listening server's complete shutdown.
+        for writer in list(self._writers):
+            writer.close()
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+        if self.server is not None:
+            await self.server.wait_closed()

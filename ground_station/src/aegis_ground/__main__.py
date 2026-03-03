@@ -53,9 +53,22 @@ def main() -> None:
                 import uvicorn
 
                 from aegis_ground.api import create_app
+                from aegis_ground.command_api import enabled
+
+                controls = enabled(values)
+                address = settings.bind_host
+                if ":" in address:
+                    address = f"[{address}]"
 
                 uvicorn.run(
-                    create_app(url),
+                    create_app(
+                        url,
+                        command_token=values.get("AEGIS_COMMAND_TOKEN")
+                        if controls
+                        else None,
+                        command_origin=f"http://{address}:{settings.api_port}",
+                        schema_dir=args.schemas,
+                    ),
                     host=settings.bind_host,
                     port=settings.api_port,
                     limit_concurrency=32,
@@ -63,6 +76,7 @@ def main() -> None:
                     h11_max_incomplete_event_size=16_384,
                     access_log=False,
                     server_header=False,
+                    proxy_headers=False,
                 )
         except Exception:
             parser.error("database_or_api_startup_failed")
