@@ -20,6 +20,7 @@ def main() -> None:
         "AEGIS_TELEMETRY_PORT=9100",
         "AEGIS_SPACECRAFT_ID=AEGIS-SAT-001",
         f"AEGIS_SPACECRAFT_TOKEN={token}",
+        "AEGIS_ENABLE_COMMANDS=0",
     ]
     with args.target.open("x", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
