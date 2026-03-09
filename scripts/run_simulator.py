@@ -19,7 +19,12 @@ def main() -> None:
     command += ["--port", values.get("AEGIS_TELEMETRY_PORT", "9100")]
     if options and options[0] == "--":
         options = options[1:]
-    result = subprocess.run(command + options, env=values, check=False)
+    child_environment = {
+        key: value
+        for key, value in values.items()
+        if not key.startswith("AEGIS_") or key == "AEGIS_SPACECRAFT_TOKEN"
+    }
+    result = subprocess.run(command + options, env=child_environment, check=False)
     raise SystemExit(result.returncode)
 
 
