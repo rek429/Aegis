@@ -4,7 +4,8 @@ Protocol v1 telemetry transport is implemented. The executable preserves local
 clock/JSONL modes and adds a separate wall-paced TCP streaming mode. Nine shared
 JSON schemas under [protocols/schemas](../protocols/schemas) are consumed by C++ and
 Python; [networking](networking.md) documents operation. Command schemas are defined
-and validated, but command execution/lifecycle behavior below remains future work.
+and validated; negotiated `commands-v1` now enables the bounded command lifecycle
+below. See local command operation. Default runs remain telemetry-only.
 
 ## Transport and parsing
 
@@ -52,9 +53,9 @@ sent in plaintext; anyone obtaining it can replay it. See the
 [actual security properties](networking.md#actual-handshake-security) and retain
 the trusted loopback deployment boundary.
 
-Both peers advertise `telemetry-v1` and `heartbeat-v1`. The schema reserves optional
-`commands-v1` for later command negotiation; this implementation advertises only
-the two implemented capabilities and never executes network commands.
+Both peers advertise `telemetry-v1` and `heartbeat-v1` by default. Explicit command
+opt-in on both peers adds `commands-v1`; commands are dispatched only after that
+capability is negotiated. See command operation.
 
 ## Telemetry
 
@@ -104,7 +105,7 @@ This is a target to verify, not a guarantee derived from the timeout constants.
 ## Commands and uncertain outcomes
 
 Command payload: UUID `command_id`, target simulator `boot_id`, UTC expiry,
-allowlisted `name`, and typed `arguments`. Planned commands: request_status,
+allowlisted `name`, and typed `arguments`. Implemented commands: request_status,
 set_telemetry_rate, set_mode, clear_fault, request_diagnostics. Prefer absolute
 set-state operations. The simulator checks expiry and target boot at the application
 step; wall-clock skew is a documented same-host assumption for expiry checks.
@@ -115,6 +116,7 @@ Database lifecycle:
 stateDiagram-v2
     queued --> sent
     queued --> timed_out: expiry before any possible send
+    queued --> rejected: target boot changed before any possible send
     sent --> accepted
     sent --> applied
     sent --> rejected
@@ -142,3 +144,20 @@ for explicitly retry-safe commands, original boot, and before expiry. Recheck bo
 and deadline immediately before sending. After a simulator reboot, potentially
 sent commands become unknown and are never automatically reissued. A fresh operator
 request creates a new command ID. No exactly-once guarantee across crashes.
+
+The reserved v1 command schema now admits optional `created_at`; the current ground
+station always supplies its immutable database creation timestamp. Applied results
+have typed simulation-boundary/step/execution-count and operation-specific diagnostic
+fields. Accepted results must be null with a null reason, applied results objects
+with a null reason, and rejected results null with a fixed reason. The ground
+station additionally checks application evidence against the stored intent. These
+command extensions are emitted only after opt-in/capability negotiation; existing
+telemetry-only peers do not receive command traffic. The telemetry payload and TCP
+framing contract are unchanged. Future incompatible changes need a version bump.
+
+`queued -> rejected` is also valid when an unsent intent's target boot changes.
+The ground outcome budget is at most eight seconds from first potential send and
+never extends past expiry. The dispatcher tries at most three times at roughly
+one-second intervals within that budget. Maintenance is bounded to 16 due records
+per transaction. Unknown results are reconciled only by valid original-boot terminal
+evidence, not telemetry inference or a late receipt ACK.

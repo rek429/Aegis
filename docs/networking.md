@@ -4,7 +4,8 @@ The simulator streams model-derived telemetry to an independent Python collector
 The collector authenticates a provisioned local spacecraft, validates framed v1
 messages, and either retains bounded recent memory samples or commits them to
 PostgreSQL. A separate FastAPI process reads durable data. The dashboard remains
-a starter; network command execution is not enabled.
+a starter. Default operation remains telemetry-only; see
+opt-in local simulated commands for the separate command profile.
 
 ## Build and install
 
@@ -198,10 +199,11 @@ work; Phase 4 adds no command execution.
 
 Only local `postgresql+psycopg` URLs scoped to `aegis` or guarded `aegis_test_…`
 databases are accepted. The pool has two connections/no overflow with bounded
-connect/acquisition/statement/lock waits. The read-only API binds to loopback,
-bounds requests/concurrency, sanitizes database errors and has no wildcard CORS
-or command endpoints. Operator sessions, roles, command CSRF, retention and the
-integrated dashboard remain future work. This is a trusted local development
+connect/acquisition/statement/lock waits. The default read-only API binds to loopback,
+bounds requests/concurrency, sanitizes database errors and has no wildcard CORS.
+Explicit opt-in adds guarded command endpoints with a separate
+operator token and Origin checks. Operator sessions, roles, session CSRF controls,
+retention and the integrated dashboard remain future work. This is a trusted local development
 transport, not encrypted remote spacecraft communication.
 
 ## Repeatable verification

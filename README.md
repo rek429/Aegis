@@ -8,15 +8,19 @@ The C++ simulator models a battery and electrical bus, solar generation and
 eclipse, thermal state, circular orbit, held quaternion attitude, and operating
 modes. Fixed-step runs produce repeatable JSONL telemetry from those models.
 The Python collector authenticates local spacecraft, validates framed TCP streams,
-and can store telemetry in PostgreSQL. A separate FastAPI process exposes read-only
-stored telemetry. The dashboard remains a starter; remote commands, operator
-authentication, full fault recovery and live dashboard integration are not implemented.
+and can store telemetry in PostgreSQL. A separate FastAPI process exposes stored
+telemetry and explicitly enabled local simulated command controls. Commands have
+durable intent/attempt/outcome records, bounded retries and in-boot deduplication.
+The dashboard remains a starter; full operator authentication, physical fault
+recovery and live dashboard integration are not implemented.
 
 The read API includes connection/telemetry freshness, bounded cursor pagination
 and timezone-aware history filters. Storage operations retry transient failures
 within a fixed budget; prolonged outages can lose samples and report explicit
 drop/rejection counters. [Networking](docs/networking.md) describes the actual
 local bearer-token security boundary and repeatable reliability experiments.
+See local command control for opt-in security, five supported
+operations, uncertainty semantics and an independent-process API-to-C++ demonstration.
 
 This is a software simulation with simplified models, not flight software or a
 connection to real spacecraft. No paid services or satellite hardware are needed.

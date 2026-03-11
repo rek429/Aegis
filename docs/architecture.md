@@ -2,9 +2,9 @@
 
 The target system separates simulation, telemetry collection, and operator access.
 Standalone simulation, framed TCP communication, the collector, minimum telemetry
-persistence and a read-only API are implemented. Command execution, operator
-authentication and the integrated React interface in this target diagram remain
-future work. See [networking](networking.md) for the runnable subset.
+persistence, read APIs and explicitly enabled local simulated commands are
+implemented. Full operator authentication and the integrated React interface
+remain future work. See [networking](networking.md) and commands.
 
 ```mermaid
 flowchart LR
@@ -22,8 +22,8 @@ updates. A bounded outbound queue transfers snapshots to a network owner; one
 writer serializes each socket's messages. No database or HTTP dependencies enter
 the simulation library. Physics, transport, and rendering are independently testable.
 
-The collector owns TCP connections, protocol validation and ingestion. Health-rule
-evaluation and command dispatch are future responsibilities. The API is a separate
+The collector owns TCP connections, protocol validation, ingestion and durable
+command dispatch. Health-rule evaluation remains future work. The API is a separate
 process so reloads and API
 worker counts cannot duplicate listeners. Start with one collector and one API
 process. PostgreSQL stores authoritative command state and validated observations.
@@ -76,6 +76,7 @@ The implemented prototype sends snapshots from deterministic battery, thermal an
 circular-orbit models through TCP, Python, PostgreSQL and HTTP. It includes
 validated telemetry, reconnection, deduplication and bounded historical queries.
 Longer integrity runs, measured performance and storage lifecycle remain to verify.
-The final target adds acknowledged commands, faults, secured UI, and measured
-reliability. UDP, flight qualification, real uplinks, ML detection, cloud hosting,
+Acknowledged commands now use durable intent and bounded in-boot deduplication.
+Physical fault injection, the secured UI, and broader reliability measurements
+remain later work. UDP, flight qualification, real uplinks, ML detection, cloud hosting,
 and high-fidelity orbital prediction are outside the required scope.

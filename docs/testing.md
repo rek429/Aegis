@@ -102,6 +102,22 @@ For the installed Python checks together, run
 Add `--dashboard` to include its checks; from a Linux Python environment with the
 tools installed, `--build-dir /tmp/aegis-build-debug` also verifies C++.
 
+## Command verification
+
+Phase 5 adds 12 C++ command-engine cases, durable intent/attempt/lifecycle tests,
+local API authorization/input limits, real C++ ACK-loss/late-ACK/reconnect/boot and
+database-fault cases, plus a real collector-process SIGKILL and an independent
+API/collector/simulator demonstration. The full enabled suite now has 69 C++ and
+156 Python cases per selected build; all earlier cases remain. Command failure
+injection drops only scoped test frames/connections and uses disposable databases.
+See command verification for results and clocks/limits.
+
+`scripts/check_command_pipeline.py` is the repeatable command acceptance command;
+local command setup describes operation. It is also exercised by
+enabled pytest and the prepared integration workflow. The separate local operator
+token never appears in command arguments or logs. The simulator launch helper
+strips AEGIS database/operator variables from its child environment.
+
 ## Later measurements
 
 Profiles: 1 craft at 1 Hz for 10 minutes; 1 at 10 Hz for 30 minutes; 3 at 5 Hz for
