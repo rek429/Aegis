@@ -1,4 +1,4 @@
-"""Read-only loopback API for the minimum stored-telemetry pipeline."""
+"""Loopback telemetry API with explicitly enabled, capability-guarded commands."""
 
 import asyncio
 import time
