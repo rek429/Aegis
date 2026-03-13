@@ -1,0 +1,3 @@
+# Sustained discharge does not restore consumed energy when the disturbance ends.
+battery_drain 2000000 20000000 1000
+solar_failure 2000000 20000000 1

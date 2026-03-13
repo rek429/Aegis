@@ -1,0 +1,12 @@
+# kind start_us duration_us magnitude; windows are [start, start+duration).
+# Physical heating and cooling malfunction are simultaneous, not label-only faults.
+solar_failure 2000000 3000000 1
+low_voltage 2000000 3000000 1
+overheating 2000000 2000000 1000
+thermal_failure 2000000 2000000 1
+sensor_invalid 3000000 1000000 1
+ack_delay 5000000 2000000 2
+ack_loss 8000000 10000000 1
+communication_loss 20000000 6000000 1
+telemetry_generation 28000000 4000000 1
+telemetry_delivery 34000000 4000000 1
