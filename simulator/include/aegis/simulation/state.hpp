@@ -52,6 +52,10 @@ struct SpacecraftState {
     OrbitState orbit;
     ElectricalState electrical;
     double temperature_k{};
+    bool fault_metadata{false};
+    bool temperature_valid{true};
+    bool solar_healthy{true};
+    bool thermal_healthy{true};
 };
 
 } // namespace aegis::simulation

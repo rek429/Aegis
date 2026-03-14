@@ -2,6 +2,7 @@
 
 #include "aegis/simulation/clock.hpp"
 #include "aegis/simulation/config.hpp"
+#include "aegis/simulation/faults.hpp"
 #include "aegis/simulation/state.hpp"
 
 #include <cstdint>
@@ -19,7 +20,7 @@ struct Telemetry {
 
 class Spacecraft {
   public:
-    explicit Spacecraft(Config config);
+    explicit Spacecraft(Config config, FaultPlan faults = FaultPlan{});
     // Exactly one physics step. Reporting does not alter or skip the physics step.
     [[nodiscard]] std::optional<Telemetry> advance();
     [[nodiscard]] const SpacecraftState &state() const noexcept;
@@ -31,6 +32,7 @@ class Spacecraft {
 
   private:
     Config config_;
+    FaultPlan faults_;
     Clock clock_;
     SpacecraftState state_;
     double calibration_factor_{};

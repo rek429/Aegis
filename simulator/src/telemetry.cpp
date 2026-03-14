@@ -72,7 +72,7 @@ std::string telemetry_json(const Telemetry &sample) {
         << ",\"unserved_power_w\":" << e.unserved_power_w
         << ",\"curtailed_power_w\":" << e.curtailed_power_w
         << ",\"bus_voltage_v\":" << e.bus_voltage_v
-        << ",\"temperature_c\":" << s.temperature_k - 273.15
+        << ",\"temperature_c\":" << (s.temperature_valid ? s.temperature_k - 273.15 : 0.0)
         << ",\"altitude_km\":" << s.orbit.altitude_km
         << ",\"latitude_deg\":" << s.orbit.latitude_deg
         << ",\"longitude_deg\":" << s.orbit.longitude_deg << ",\"eclipsed\":" << s.orbit.eclipsed
@@ -97,7 +97,13 @@ std::string telemetry_json(const Telemetry &sample) {
     if (s.temperature_k < 253.15 || s.temperature_k > 343.15) {
         flag("temperature_outside_nominal");
     }
-    out << "]}";
+    out << "]";
+    if (s.fault_metadata) {
+        out << ",\"sensor_validity\":{\"temperature\":" << s.temperature_valid
+            << "},\"subsystem_status\":{\"solar\":" << s.solar_healthy
+            << ",\"thermal\":" << s.thermal_healthy << "}";
+    }
+    out << "}";
     return out.str();
 }
 

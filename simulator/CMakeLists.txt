@@ -12,7 +12,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     endif()
 endif()
 
-add_library(aegis_simulation src/clock.cpp src/config.cpp src/state.cpp
+add_library(aegis_simulation src/clock.cpp src/faults.cpp src/config.cpp src/state.cpp
     src/orbit.cpp src/power.cpp src/thermal.cpp src/spacecraft.cpp src/telemetry.cpp)
 target_include_directories(aegis_simulation PUBLIC include)
 target_link_libraries(aegis_simulation PUBLIC aegis_build_options)
@@ -65,4 +65,7 @@ if(BUILD_TESTING)
     target_link_libraries(command_tests PRIVATE aegis_commands GTest::gtest_main)
     target_compile_definitions(command_tests PRIVATE AEGIS_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/protocols/schemas")
     gtest_discover_tests(command_tests)
+    add_executable(fault_tests tests/test_faults.cpp)
+    target_link_libraries(fault_tests PRIVATE aegis_simulation GTest::gtest_main)
+    gtest_discover_tests(fault_tests)
 endif()

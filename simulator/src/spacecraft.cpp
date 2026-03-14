@@ -7,7 +7,8 @@
 
 namespace aegis::simulation {
 
-Spacecraft::Spacecraft(Config config) : config_(std::move(config)), clock_(config_.step_us) {
+Spacecraft::Spacecraft(Config config, FaultPlan faults)
+    : config_(std::move(config)), faults_(std::move(faults)), clock_(config_.step_us) {
     config_.validate();
     std::mt19937 random(config_.seed);
     const double unit = static_cast<double>(random()) / static_cast<double>(std::mt19937::max());
@@ -39,19 +40,31 @@ std::optional<Telemetry> Spacecraft::advance() {
     const double time_s = static_cast<double>(next.simulation_time_us) / 1'000'000.0;
     const double dt_s = static_cast<double>(config_.step_us) / 1'000'000.0;
     next.orbit = subsystems::orbit_at(config_.orbit, time_s);
-    const double generation = subsystems::solar_power_w(config_.power, next.attitude,
-                                                        next.orbit.eclipsed, calibration_factor_);
-    const double load = subsystems::mode_load_w(config_.power, next.mode);
+    double generation = subsystems::solar_power_w(config_.power, next.attitude, next.orbit.eclipsed,
+                                                  calibration_factor_);
+    next.fault_metadata = !faults_.empty();
+    next.temperature_valid = !faults_.active(FaultKind::sensor_invalid, next.simulation_time_us);
+    next.solar_healthy = !faults_.active(FaultKind::solar_failure, next.simulation_time_us);
+    next.thermal_healthy = !faults_.active(FaultKind::thermal_failure, next.simulation_time_us);
+    if (!next.solar_healthy)
+        generation = 0;
+    const double load = subsystems::mode_load_w(config_.power, next.mode) +
+                        faults_.value(FaultKind::battery_drain, next.simulation_time_us);
     next.electrical = subsystems::step_battery(config_.battery, state_.electrical.battery_energy_wh,
                                                generation, load, dt_s);
+    if (faults_.active(FaultKind::low_voltage, next.simulation_time_us))
+        next.electrical.bus_voltage_v *= 0.7;
+    auto thermal = config_.thermal;
+    thermal.background_w += faults_.value(FaultKind::overheating, next.simulation_time_us);
+    if (!next.thermal_healthy)
+        thermal.emissivity = 0;
     const double absorbed_solar =
         next.orbit.eclipsed
             ? 0.0
             : config_.power.irradiance_w_m2 * config_.thermal.sun_area_m2 *
                   config_.thermal.absorptivity * subsystems::solar_incidence(next.attitude);
-    next.temperature_k =
-        subsystems::step_temperature_k(config_.thermal, state_.temperature_k, absorbed_solar,
-                                       next.electrical.supplied_power_w, dt_s);
+    next.temperature_k = subsystems::step_temperature_k(
+        thermal, state_.temperature_k, absorbed_solar, next.electrical.supplied_power_w, dt_s);
     std::optional<Telemetry> sample;
     const bool due = next.simulation_time_us % (1'000'000 / config_.telemetry_hz) == 0;
     if (due) {
@@ -64,6 +77,8 @@ std::optional<Telemetry> Spacecraft::advance() {
     if (due) {
         ++telemetry_sequence_;
     }
+    if (faults_.active(FaultKind::telemetry_generation, next.simulation_time_us))
+        return std::nullopt;
     return sample;
 }
 
