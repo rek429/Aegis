@@ -2,6 +2,7 @@
 
 #include "aegis/protocol/protocol.hpp"
 #include "aegis/simulation/config.hpp"
+#include "aegis/simulation/faults.hpp"
 
 #include <chrono>
 #include <functional>
@@ -17,6 +18,7 @@ void write_all(int fd, std::span<const std::uint8_t> bytes, Deadline deadline,
 
 struct Options {
     simulation::Config simulation;
+    simulation::FaultPlan faults;
     std::string host{"127.0.0.1"};
     unsigned short port{9100};
     std::size_t queue_capacity{256};

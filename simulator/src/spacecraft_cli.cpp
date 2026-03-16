@@ -24,16 +24,17 @@ template <typename T> T integer(std::string_view text) {
 
 int run_spacecraft_cli(int argc, char *argv[]) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
-        std::cout << "Usage: aegis-simulator --simulate [--config FILE] [--steps N]\n"
-                     "       [--step-us N] [--telemetry-hz N] [--seed N] [--mode MODE]\n"
-                     "Runs fixed-step physics as fast as possible; emits JSONL telemetry.\n"
-                     "Steps: 1..100000. File configuration loads before CLI overrides.\n"
-                     "No wall-clock pacing, TCP, database, or commands in this mode.\n";
+        std::cout
+            << "Usage: aegis-simulator --simulate [--config FILE] [--faults FILE] [--steps N]\n"
+               "       [--step-us N] [--telemetry-hz N] [--seed N] [--mode MODE]\n"
+               "Runs fixed-step physics as fast as possible; emits JSONL telemetry.\n"
+               "Steps: 1..100000. File configuration loads before CLI overrides.\n"
+               "No wall-clock pacing, TCP, database, or commands in this mode.\n";
         return 0;
     }
-    const std::map<std::string_view, bool> supported{{"--config", true},  {"--steps", true},
-                                                     {"--step-us", true}, {"--telemetry-hz", true},
-                                                     {"--seed", true},    {"--mode", true}};
+    const std::map<std::string_view, bool> supported{
+        {"--faults", true},       {"--config", true}, {"--steps", true}, {"--step-us", true},
+        {"--telemetry-hz", true}, {"--seed", true},   {"--mode", true}};
     std::map<std::string_view, std::string_view> options;
     for (int i = 1; i < argc; i += 2) {
         const std::string_view option(argv[i]);
@@ -71,7 +72,14 @@ int run_spacecraft_cli(int argc, char *argv[]) {
     if (steps * config.step_us < 1'000'000 / config.telemetry_hz) {
         throw std::invalid_argument("run must reach at least one telemetry reporting boundary");
     }
-    Spacecraft craft(config);
+    FaultPlan faults;
+    if (options.contains("--faults")) {
+        std::ifstream input{std::string(options.at("--faults"))};
+        if (!input)
+            throw std::invalid_argument("cannot open fault schedule");
+        faults = read_fault_plan(input);
+    }
+    Spacecraft craft(config, std::move(faults));
     for (std::int64_t i = 0; i < steps; ++i) {
         if (const auto sample = craft.advance()) {
             std::cout << telemetry_json(*sample) << '\n';

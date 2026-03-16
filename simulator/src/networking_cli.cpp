@@ -12,7 +12,8 @@ namespace aegis::networking {
 int run_stream_cli(int argc, char *argv[]) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
         std::cout << "Usage: aegis-simulator --stream [--host IP] [--port N] [--samples N]\n"
-                     "       [--config FILE] [--telemetry-hz N] [--seed N] [--queue-capacity N]\n"
+                     "       [--config FILE] [--faults FILE] [--telemetry-hz N] [--seed N] "
+                     "[--queue-capacity N]\n"
                      "       [--schemas DIR] [--enable-commands]\n"
                      "Requires AEGIS_SPACECRAFT_TOKEN. Samples 0 (default) runs until stopped.\n"
                      "Physics is wall-paced independently of bounded TCP transmission.\n";
@@ -20,7 +21,7 @@ int run_stream_cli(int argc, char *argv[]) {
     }
     const std::set<std::string_view> known{"--host",           "--port",         "--samples",
                                            "--config",         "--telemetry-hz", "--seed",
-                                           "--queue-capacity", "--schemas"};
+                                           "--queue-capacity", "--schemas",      "--faults"};
     std::map<std::string_view, std::string_view> arguments;
     bool commands = false;
     for (int index = 1; index < argc;) {
@@ -52,6 +53,13 @@ int run_stream_cli(int argc, char *argv[]) {
         options.simulation = simulation::read_config(file);
     }
     for (const auto &[key, value] : arguments) {
+        if (key == "--faults") {
+            std::ifstream input{std::string(value)};
+            if (!input)
+                throw protocol::Error("invalid_fault_schedule");
+            options.faults = simulation::read_fault_plan(input);
+            continue;
+        }
         if (key == "--config") {
             continue;
         }

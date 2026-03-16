@@ -206,7 +206,8 @@ int stream(const Options &options) {
     const auto hello_payload = Json{{"token", options.token}, {"capabilities", capabilities}};
     static_cast<void>(protocol.envelope("hello", options.simulation.spacecraft_id, "spacecraft",
                                         boot, 1, hello_payload));
-    simulation::Spacecraft craft(options.simulation);
+    simulation::Spacecraft craft(options.simulation, options.faults);
+    std::atomic<std::int64_t> simulation_time_us{0};
     interrupted.store(false);
     const auto old_int = std::signal(SIGINT, [](int) { interrupted.store(true); });
     const auto old_term = std::signal(SIGTERM, [](int) { interrupted.store(true); });
@@ -246,7 +247,9 @@ int stream(const Options &options) {
                     }
                     command_engine->step(craft, queue.dropped.load(), depth);
                 }
-                if (auto sample = craft.advance()) {
+                auto sample = craft.advance();
+                simulation_time_us.store(craft.state().simulation_time_us);
+                if (sample) {
                     std::lock_guard lock(queue.mutex);
                     const auto lateness =
                         std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - next)
@@ -296,8 +299,16 @@ int stream(const Options &options) {
     std::mt19937 jitter(std::random_device{}()); // Transport jitter never enters physics state.
     int backoff_ms = 250;
     bool completed = false;
+    std::deque<std::pair<std::int64_t, Json>> delayed_acks;
+    const auto fault_active = [&](simulation::FaultKind kind) {
+        return options.faults.active(kind, simulation_time_us.load());
+    };
     while (!cancelled()) {
         try {
+            if (fault_active(simulation::FaultKind::communication_loss)) {
+                std::this_thread::sleep_for(10ms);
+                continue;
+            }
             Socket socket(connect_fd(options, Clock::now() + 5s, cancelled));
             const auto send = [&](std::string_view type, Json payload) {
                 if (wire_sequence == protocol::max_integer) {
@@ -308,6 +319,20 @@ int stream(const Options &options) {
                                       ++wire_sequence, std::move(payload));
                 const auto bytes = protocol::frame(protocol.encode(message));
                 write_all(socket.fd(), bytes, Clock::now() + 5s, cancelled);
+            };
+            const auto send_ack = [&](Json payload) {
+                if (fault_active(simulation::FaultKind::ack_loss))
+                    return;
+                const auto now_us = simulation_time_us.load();
+                const double delay = options.faults.value(simulation::FaultKind::ack_delay, now_us);
+                if (delay > 0) {
+                    if (delayed_acks.size() < 64)
+                        delayed_acks.emplace_back(now_us +
+                                                      static_cast<std::int64_t>(delay * 1'000'000),
+                                                  std::move(payload));
+                    return;
+                }
+                send("command_ack", std::move(payload));
             };
             send("hello", hello_payload);
             const auto ack = protocol.decode(read_frame(socket.fd(), Clock::now() + 5s, cancelled));
@@ -328,6 +353,15 @@ int stream(const Options &options) {
             const auto connected_at = Clock::now();
             diagnostic({{"event", "connected"}, {"boot_id", boot}});
             while (!cancelled()) {
+                if (fault_active(simulation::FaultKind::communication_loss))
+                    throw Error("injected_communication_loss");
+                while (!delayed_acks.empty() &&
+                       delayed_acks.front().first <= simulation_time_us.load()) {
+                    auto result = std::move(delayed_acks.front().second);
+                    delayed_acks.pop_front();
+                    if (commands_negotiated)
+                        send("command_ack", std::move(result));
+                }
                 if (Clock::now() - last_ground >= 5s) {
                     throw Error("peer_stale");
                 }
@@ -348,7 +382,7 @@ int stream(const Options &options) {
                     ground_sequence = sequence;
                     last_ground = Clock::now();
                     if (response.at("message_type") == "command" && commands_negotiated) {
-                        send("command_ack", command_engine->submit(response));
+                        send_ack(command_engine->submit(response));
                     } else if (response.at("message_type") != "heartbeat") {
                         throw Error("unexpected_ground_message");
                     }
@@ -356,7 +390,7 @@ int stream(const Options &options) {
                 if (command_engine) {
                     for (auto &result : command_engine->take_results()) {
                         if (commands_negotiated)
-                            send("command_ack", std::move(result));
+                            send_ack(std::move(result));
                     }
                 }
                 std::optional<simulation::Telemetry> pending;
@@ -369,6 +403,10 @@ int stream(const Options &options) {
                         completed = true;
                         break;
                     }
+                }
+                if (pending && fault_active(simulation::FaultKind::telemetry_delivery)) {
+                    ++queue.dropped;
+                    pending.reset();
                 }
                 if (pending) {
                     auto payload = protocol::strict_json(simulation::telemetry_json(*pending));
