@@ -34,6 +34,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from aegis_ground.health_rules import HealthConfig
 from aegis_ground.protocol import Checkpoint, Message, ProtocolError, canonical_digest
 
 metadata = MetaData()
@@ -178,6 +179,47 @@ command_events = Table(
 Index("ix_command_events_identity", command_events.c.command_id, command_events.c.id)
 
 
+alerts = Table(
+    "alerts",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("spacecraft_id", String(32), ForeignKey("spacecraft.id"), nullable=False),
+    Column("fault_type", String(40), nullable=False),
+    Column("subsystem", String(24), nullable=False),
+    Column("severity", String(10), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("detected_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("resolved_at", DateTime(timezone=True)),
+    Column("boot_id", UUID(as_uuid=True), nullable=False),
+    Column("evidence", JSONB, nullable=False),
+    Column("recovery", JSONB),
+    CheckConstraint(
+        "status IN ('active','acknowledged','resolved')", name="ck_alert_status"
+    ),
+    CheckConstraint("severity IN ('warning','critical')", name="ck_alert_severity"),
+)
+Index(
+    "uq_alert_open",
+    alerts.c.spacecraft_id,
+    alerts.c.fault_type,
+    unique=True,
+    postgresql_where=text("status <> 'resolved'"),
+)
+Index("ix_alert_history", alerts.c.spacecraft_id, alerts.c.detected_at.desc())
+alert_events = Table(
+    "alert_events",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("alert_id", UUID(as_uuid=True), ForeignKey("alerts.id"), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Column("evidence", JSONB, nullable=False),
+    Column("command_id", UUID(as_uuid=True), ForeignKey("commands.command_id")),
+)
+Index("ix_alert_events", alert_events.c.alert_id, alert_events.c.id)
+
+
 def database_url(value: str | URL) -> URL:
     try:
         url = make_url(value)
@@ -203,7 +245,10 @@ def migrate(value: str | URL) -> None:
 
 
 class Database:
-    def __init__(self, value: str | URL) -> None:
+    def __init__(
+        self, value: str | URL, health_config: HealthConfig | None = None
+    ) -> None:
+        self.health_config = health_config or HealthConfig()
         self.metrics: Counter[str] = Counter()
         self.engine: AsyncEngine = create_async_engine(
             database_url(value),
@@ -228,7 +273,7 @@ class Database:
             revision = await connection.scalar(
                 text("SELECT version_num FROM alembic_version")
             )
-            return revision == "0003_commands"
+            return revision == "0004_alerts"
 
     async def _retry(self, operation: Callable[[], Awaitable[T]]) -> T:
         # Every operation is transactional/idempotent, including uncertain commit
@@ -376,6 +421,11 @@ class Database:
                     update(spacecraft)
                     .where(spacecraft.c.id == identity)
                     .values(last_received_at=received, last_message_at=received)
+                )
+                from aegis_ground.health import evaluate_reading
+
+                await evaluate_reading(
+                    connection, message, received, self.health_config
                 )
             return True
 
