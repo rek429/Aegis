@@ -118,6 +118,7 @@ class Collector:
         connection_limit: int = 16,
         emit: Callable[[Message], None] | None = None,
         command_store: CommandStore | None = None,
+        health_store: Any = None,
     ) -> None:
         if not 1 <= len(tokens) <= 16 or not 1 <= connection_limit <= 16:
             raise ValueError("invalid_collector_limits")
@@ -136,6 +137,8 @@ class Collector:
         self.connection_limit = connection_limit
         self.emit = emit
         self.command_store = command_store
+        self.health_store = health_store
+        self._health_task: asyncio.Task[None] | None = None
         self._maintenance_task: asyncio.Task[None] | None = None
         self.boot_id = str(uuid.uuid4())
         self.metrics: Counter[str] = Counter()
@@ -166,7 +169,18 @@ class Collector:
         self.event("collector_ready", host=host, port=actual_port, boot_id=self.boot_id)
         if self.command_store is not None:
             self._maintenance_task = asyncio.create_task(self._maintain_commands())
+        if self.health_store is not None:
+            self._health_task = asyncio.create_task(self._maintain_health())
         return actual_port
+
+    async def _maintain_health(self) -> None:
+        while True:
+            try:
+                await self.health_store.maintain(list(self.tokens))
+            except Exception:
+                self.metrics["health_maintenance_failures"] += 1
+                self.event("health_storage_unavailable")
+            await asyncio.sleep(0.5)
 
     async def _maintain_commands(self) -> None:
         assert self.command_store is not None
@@ -485,6 +499,9 @@ class Collector:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
     async def close(self) -> None:
+        if self._health_task is not None:
+            self._health_task.cancel()
+            await asyncio.gather(self._health_task, return_exceptions=True)
         if self._maintenance_task is not None:
             self._maintenance_task.cancel()
             await asyncio.gather(self._maintenance_task, return_exceptions=True)

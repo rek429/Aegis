@@ -13,6 +13,8 @@ from aegis_ground.collector import Collector, MemorySink, Sink
 from aegis_ground.command_api import enabled
 from aegis_ground.commands import CommandStore
 from aegis_ground.config import Settings
+from aegis_ground.health import HealthStore
+from aegis_ground.health_rules import HealthConfig
 from aegis_ground.protocol import Message, Protocol
 from aegis_ground.storage import Database
 
@@ -49,7 +51,11 @@ class StructuredLog:
         self.thread.join(timeout=1)
 
 
-async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
+async def run_collector(
+    values: Mapping[str, str],
+    schema_dir: Path,
+    health_config: HealthConfig | None = None,
+) -> None:
     settings = Settings.from_environment(values)
     controls = enabled(values)
     if controls and not values.get("AEGIS_DATABASE_URL"):
@@ -58,7 +64,7 @@ async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
     identity = values.get("AEGIS_SPACECRAFT_ID", "AEGIS-SAT-001")
     collector = Collector(Protocol(schema_dir), {identity: token}, MemorySink())
     database = (
-        Database(values["AEGIS_DATABASE_URL"])
+        Database(values["AEGIS_DATABASE_URL"], health_config)
         if values.get("AEGIS_DATABASE_URL")
         else None
     )
@@ -71,6 +77,8 @@ async def run_collector(values: Mapping[str, str], schema_dir: Path) -> None:
             raise
     sink: Sink = database if database is not None else MemorySink()
     collector.sink = sink
+    if database is not None:
+        collector.health_store = HealthStore(database)
     if controls:
         assert database is not None
         collector.command_store = CommandStore(database, collector.protocol)

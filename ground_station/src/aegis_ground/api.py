@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -12,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from aegis_ground.health import HealthStore
 from aegis_ground.storage import Database
 
 Identity = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}\z")]
@@ -109,5 +111,18 @@ def create_app(
             "items": items,
             "next_before_id": items[-1]["id"] if len(items) == limit else None,
         }
+
+    @app.get("/api/v1/spacecraft/{identity}/alerts")
+    async def alert_list(
+        identity: Identity, limit: Annotated[int, Query(ge=1, le=100)] = 100
+    ) -> list[dict[str, Any]]:
+        return await HealthStore(database).list(identity, limit)
+
+    @app.get("/api/v1/alerts/{alert_id}")
+    async def alert_detail(alert_id: uuid.UUID) -> dict[str, Any]:
+        row = await HealthStore(database).get(alert_id)
+        if row is None:
+            raise HTTPException(404, "alert_not_found")
+        return row
 
     return app

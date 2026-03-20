@@ -21,6 +21,7 @@ def main() -> None:
     actions.add_argument("--migrate", action="store_true")
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--schemas", type=Path, default=Path("protocols/schemas"))
+    parser.add_argument("--health-config", type=str)
     args = parser.parse_args()
     if not any((args.show_config, args.collect, args.api, args.migrate)):
         parser.print_help()
@@ -38,7 +39,11 @@ def main() -> None:
         from aegis_ground.collector_cli import run_collector
 
         try:
-            asyncio.run(run_collector(values, args.schemas))
+            from aegis_ground.health_rules import load_config
+
+            asyncio.run(
+                run_collector(values, args.schemas, load_config(args.health_config))
+            )
         except Exception:
             parser.error("collector_startup_failed")
     elif args.api or args.migrate:

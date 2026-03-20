@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import re
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -157,5 +158,19 @@ def router(
             "items": rows,
             "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
         }
+
+    @routes.post("/api/v1/alerts/{alert_id}/acknowledge")
+    async def acknowledge_alert(
+        alert_id: uuid.UUID, command_id: uuid.UUID | None = None
+    ) -> dict[str, str]:
+        from aegis_ground.health import HealthStore
+
+        try:
+            found = await HealthStore(database).acknowledge(alert_id, command_id)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if not found:
+            raise HTTPException(404, "alert_not_found")
+        return {"status": "recorded", "effect": "acknowledgment_only"}
 
     return routes
