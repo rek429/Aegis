@@ -24,6 +24,11 @@ TEST(FaultPlan, RejectsMalformedOversizedAndAmbiguousSchedules) {
     EXPECT_THROW(
         FaultPlan({{FaultKind::solar_failure, 0, 200, 1}, {FaultKind::solar_failure, 100, 200, 1}}),
         std::invalid_argument);
+    std::string embedded_nul = "solar_failure 0 100 1";
+    embedded_nul.push_back('\0');
+    embedded_nul += "hidden";
+    std::istringstream nul(embedded_nul);
+    EXPECT_THROW(static_cast<void>(read_fault_plan(nul)), std::invalid_argument);
     std::istringstream huge(std::string(10000, 'x'));
     EXPECT_THROW(static_cast<void>(read_fault_plan(huge)), std::invalid_argument);
     EXPECT_THROW(FaultPlan(std::vector<Fault>(33, {FaultKind::solar_failure, 0, 1, 1})),

@@ -141,6 +141,7 @@ struct Queue {
     std::deque<simulation::Telemetry> data;
     std::atomic<std::uint64_t> generated{};
     std::atomic<std::uint64_t> dropped{};
+    std::atomic<std::uint64_t> generation_suppressed{};
     std::uint64_t queue_high_water{};
     std::uint64_t late_samples_over_10ms{};
     std::int64_t max_sample_lateness_us{};
@@ -249,6 +250,13 @@ int stream(const Options &options) {
                 }
                 auto sample = craft.advance();
                 simulation_time_us.store(craft.state().simulation_time_us);
+                const bool report_due =
+                    craft.state().simulation_time_us % (1'000'000 / craft.config().telemetry_hz) ==
+                    0;
+                if (report_due && !sample) {
+                    ++queue.generated;
+                    ++queue.generation_suppressed;
+                }
                 if (sample) {
                     std::lock_guard lock(queue.mutex);
                     const auto lateness =
@@ -266,9 +274,9 @@ int stream(const Options &options) {
                     queue.data.push_back(std::move(*sample));
                     queue.queue_high_water = std::max(
                         queue.queue_high_water, static_cast<std::uint64_t>(queue.data.size()));
-                    if (options.samples != 0 && queue.generated.load() >= options.samples) {
-                        break;
-                    }
+                }
+                if (options.samples != 0 && queue.generated.load() >= options.samples) {
+                    break;
                 }
             }
         } catch (...) {
@@ -460,6 +468,7 @@ int stream(const Options &options) {
                 {"generated", queue.generated.load()},
                 {"frames_sent", sent},
                 {"dropped_telemetry", queue.dropped.load()},
+                {"generation_suppressed", queue.generation_suppressed.load()},
                 {"queue_high_water", queue.queue_high_water},
                 {"late_samples_over_10ms", queue.late_samples_over_10ms},
                 {"max_sample_lateness_us", queue.max_sample_lateness_us},

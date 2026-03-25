@@ -53,7 +53,12 @@ FaultPlan read_fault_plan(std::istream &input) {
     std::array<char, 258> buffer{};
     std::size_t lines = 0;
     while (input.getline(buffer.data(), static_cast<std::streamsize>(buffer.size()))) {
-        const std::string line(buffer.data());
+        auto length = static_cast<std::size_t>(input.gcount());
+        if (!input.eof() && length > 0)
+            --length; // Exclude the consumed newline.
+        const std::string line(buffer.data(), length);
+        if (line.find('\0') != std::string::npos)
+            throw std::invalid_argument("NUL in fault schedule");
         if (++lines > 128 || line.size() > 256)
             throw std::invalid_argument("fault file too large");
         if (line.empty() || line[0] == '#')
