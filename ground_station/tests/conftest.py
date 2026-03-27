@@ -1,10 +1,12 @@
 """Disposable PostgreSQL fixtures shared by persistence and recovery tests."""
 
 import os
+import time
 import uuid
 
 import pytest
 from psycopg import sql
+from psycopg.errors import ObjectInUse
 from sqlalchemy import create_engine
 
 from aegis_ground.storage import database_url, migrate
@@ -36,8 +38,22 @@ def isolated_database():
         migrate(target)
         yield target
     finally:
-        with admin.connect() as connection:
-            connection.connection.driver_connection.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name))
-            )
-        admin.dispose()
+        try:
+            # Closed client sockets can remain visible briefly on the server.
+            # Retry only this fixture-owned random database; never force sessions off.
+            deadline = time.monotonic() + 3
+            while True:
+                try:
+                    with admin.connect() as connection:
+                        connection.connection.driver_connection.execute(
+                            sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                                sql.Identifier(name)
+                            )
+                        )
+                    break
+                except ObjectInUse:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+        finally:
+            admin.dispose()
