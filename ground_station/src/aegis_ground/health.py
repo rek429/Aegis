@@ -19,22 +19,28 @@ async def transition(
     finding: Finding,
     evidence: dict[str, Any],
     now: datetime,
+    *,
+    existing: dict[str, Any] | None = None,
+    preloaded: bool = False,
 ) -> None:
-    row = (
-        (
-            await connection.execute(
-                select(alerts)
-                .where(
-                    alerts.c.spacecraft_id == identity,
-                    alerts.c.fault_type == kind,
-                    alerts.c.status != "resolved",
+    row = existing
+    if not preloaded:
+        found = (
+            (
+                await connection.execute(
+                    select(alerts)
+                    .where(
+                        alerts.c.spacecraft_id == identity,
+                        alerts.c.fault_type == kind,
+                        alerts.c.status != "resolved",
+                    )
+                    .with_for_update()
                 )
-                .with_for_update()
             )
+            .mappings()
+            .one_or_none()
         )
-        .mappings()
-        .one_or_none()
-    )
+        row = dict(found) if found is not None else None
     details = {**evidence, "measurement": finding.evidence}
     if row is None:
         if finding.severity is None:
@@ -85,10 +91,54 @@ async def evaluate_reading(
     message: dict[str, Any],
     received: datetime,
     config: HealthConfig,
+    previous_sequence: int = 0,
 ) -> None:
+    payload = message["payload"]
+    # The caller already holds the spacecraft/stream locks. Fetch all open
+    # rule states once, instead of issuing one SELECT for each healthy rule.
+    rows = (
+        (
+            await connection.execute(
+                select(alerts)
+                .where(
+                    alerts.c.spacecraft_id == message["spacecraft_id"],
+                    alerts.c.status != "resolved",
+                )
+                .limit(16)
+                .with_for_update()
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if len(rows) >= 16:
+        raise ValueError("health_open_rule_bound_exceeded")
+    opened = {row["fault_type"]: dict(row) for row in rows}
+    findings = evaluate(payload, config)
+    findings["telemetry_stale"] = Finding("communication", None, {})
+    if previous_sequence > 0:
+        missing = payload["telemetry_sequence"] - previous_sequence - 1
+        findings["telemetry_gap"] = Finding(
+            "communication",
+            "warning" if missing else None,
+            {
+                "missing_count": missing,
+                "missing_from": previous_sequence + 1 if missing else None,
+                "missing_through": payload["telemetry_sequence"] - 1
+                if missing
+                else None,
+                "recovery_means": "contiguous_flow_only_not_restored_history",
+            },
+        )
+    changes = {
+        kind: finding
+        for kind, finding in findings.items()
+        if finding.severity is not None or kind in opened
+    }
+    if not changes:
+        return
     detected = await connection.scalar(select(func.clock_timestamp()))
     assert isinstance(detected, datetime)
-    payload = message["payload"]
     evidence = {
         "boot_id": message["boot_id"],
         "telemetry_sequence": payload["telemetry_sequence"],
@@ -96,7 +146,7 @@ async def evaluate_reading(
         "received_at": received.isoformat(),
         "source": "validated_telemetry",
     }
-    for kind, finding in evaluate(payload, config).items():
+    for kind, finding in changes.items():
         await transition(
             connection,
             message["spacecraft_id"],
@@ -105,17 +155,9 @@ async def evaluate_reading(
             finding,
             evidence,
             detected,
+            existing=opened.get(kind),
+            preloaded=True,
         )
-    # Fresh evidence resolves telemetry freshness only; heartbeat freshness is separate.
-    await transition(
-        connection,
-        message["spacecraft_id"],
-        uuid.UUID(message["boot_id"]),
-        "telemetry_stale",
-        Finding("communication", None, {}),
-        evidence,
-        received,
-    )
 
 
 class HealthStore:

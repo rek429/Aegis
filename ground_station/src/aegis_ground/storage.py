@@ -425,7 +425,11 @@ class Database:
                 from aegis_ground.health import evaluate_reading
 
                 await evaluate_reading(
-                    connection, message, received, self.health_config
+                    connection,
+                    message,
+                    received,
+                    self.health_config,
+                    offset["last_telemetry_sequence"],
                 )
             return True
 
