@@ -101,6 +101,44 @@ def test_bounded_strict_configuration_file(tmp_path):
             load_config(str(path))
 
 
+def test_sequence_loss_is_durable_even_when_buffered_data_stays_fresh(
+    isolated_database,
+):
+    async def scenario():
+        db = Database(isolated_database)
+        store = HealthStore(db)
+        boot = str(uuid.uuid4())
+        try:
+            await db.begin_stream("AEGIS-SAT-001", boot)
+            await db.save(sample(boot, 1))
+            await db.save(sample(boot, 4))
+            gap = (await store.list("AEGIS-SAT-001"))[0]
+            assert gap["fault_type"] == "telemetry_gap"
+            assert gap["subsystem"] == "communication" and gap["status"] == "active"
+            assert gap["evidence"]["measurement"]["missing_count"] == 2
+            assert gap["evidence"]["measurement"]["missing_from"] == 2
+            assert gap["evidence"]["measurement"]["missing_through"] == 3
+            assert not await db.save(sample(boot, 4))
+            await db.save(sample(boot, 2))  # Older arrival cannot erase loss evidence.
+            assert (await store.get(gap["id"]))["status"] == "active"
+            contiguous = sample(boot, 5)
+            contiguous["sequence"] = 1000  # Heartbeat/ACK wire counters are separate.
+            await db.save(contiguous)
+            recovered = await store.get(gap["id"])
+            assert recovered["status"] == "resolved"
+            assert recovered["recovery"]["measurement"]["recovery_means"] == (
+                "contiguous_flow_only_not_restored_history"
+            )
+            assert len(recovered["events"]) == 2
+            assert (
+                recovered["events"][-1]["evidence"]["measurement"]["missing_count"] == 2
+            )
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
 def test_alert_lifecycle_deduplication_restart_ordering_and_invalid_recovery(
     isolated_database,
 ):

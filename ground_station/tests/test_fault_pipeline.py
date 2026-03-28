@@ -40,6 +40,7 @@ def test_independent_fault_detection_and_recovery(tmp_path):
     assert result.returncode == 0, "Independent fault workflow failed"
     report = json.loads(output.read_text())
     assert report["accepted"]
+    assert report["generation_loss_alert_verified"]
     assert report["false_positive_types"] == []
     assert report["missed_detection_types"] == []
     assert all(item["final"]["status"] == "resolved" for item in report["alerts"])

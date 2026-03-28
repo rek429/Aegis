@@ -248,6 +248,7 @@ async def run(binary: Path, env_file: Path | None) -> dict:
                 "sensor_invalid",
                 "communication_stale",
                 "telemetry_stale",
+                "telemetry_gap",
             }
             detected = {item["final"]["fault_type"] for item in observed.values()}
             assert detected == expected, (
@@ -272,6 +273,23 @@ async def run(binary: Path, env_file: Path | None) -> dict:
                 detail = await client.get(f"/api/v1/alerts/{item['final']['id']}")
                 detail.raise_for_status()
                 item["events"] = detail.json()["events"]
+            # The generation window suppresses model samples 140..159 at 5 Hz.
+            # A queued stream can stay fresh, but durable sequence-loss evidence
+            # must still cover those actual missing samples.
+            assert not set(range(140, 160)).intersection(
+                row["telemetry_sequence"] for row in rows
+            )
+            gap_evidence = [
+                event["evidence"]["measurement"]
+                for item in observed.values()
+                if item["first"]["fault_type"] == "telemetry_gap"
+                for event in item["events"]
+                if event["state"] == "active"
+            ]
+            assert any(
+                item["missing_from"] <= 140 and item["missing_through"] >= 159
+                for item in gap_evidence
+            )
             physical = {
                 "low_voltage": (2_000_000, 5_000_000),
                 "solar_malfunction": (2_000_000, 5_000_000),
@@ -315,6 +333,7 @@ async def run(binary: Path, env_file: Path | None) -> dict:
                 "telemetry_rows": len(rows),
                 "alerts": list(observed.values()),
                 "commands": command_results,
+                "generation_loss_alert_verified": True,
                 "false_positive_types": sorted(detected - expected),
                 "missed_detection_types": sorted(expected - detected),
                 "diagnostics": diagnostics,
