@@ -179,3 +179,12 @@ UTC timestamps, handshake and framing; see [networking](networking.md).
 Runtime numerical/model failures stop the CLI with exit code 2 and an error on
 stderr; already emitted valid samples remain valid. Invalid startup configuration
 produces no telemetry. stdout contains only complete JSONL samples during success.
+
+
+## Deterministic fault schedules
+
+Both model-only and TCP modes accept `--faults FILE`. The default has no injection.
+Fault operation specifies bounded half-open simulation-time windows,
+physical effects, validity metadata, recovery and accelerated bench assumptions.
+Schedules alter existing power/thermal models; they do not introduce database or
+UI dependencies, automatic command issuance, or hardcoded demonstration snapshots.

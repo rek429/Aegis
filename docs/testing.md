@@ -107,8 +107,8 @@ tools installed, `--build-dir /tmp/aegis-build-debug` also verifies C++.
 Phase 5 adds 12 C++ command-engine cases, durable intent/attempt/lifecycle tests,
 local API authorization/input limits, real C++ ACK-loss/late-ACK/reconnect/boot and
 database-fault cases, plus a real collector-process SIGKILL and an independent
-API/collector/simulator demonstration. The full enabled suite now has 69 C++ and
-156 Python cases per selected build; all earlier cases remain. Command failure
+API/collector/simulator demonstration. At Phase 5 completion the enabled suite had
+69 C++ and 156 Python cases per selected build; all earlier cases remain. Command failure
 injection drops only scoped test frames/connections and uses disposable databases.
 See command verification for results and clocks/limits.
 
@@ -128,3 +128,17 @@ publish a small reproducible methodology and selected measured results.
 Do not mix wall-clock stamps from separate processes to compute latency without a
 defined clock basis. Report failed/missed samples alongside latency percentiles.
 The long soak test is manual, not a requirement on every push.
+
+
+## Fault acceptance
+
+Phase 6 adds nine C++ schedule/model/replay cases and Python threshold, durable
+lifecycle, ordering, restart, real database-outage and independent-process cases.
+All original 69 C++ and 156 Python cases remain. Use the existing binary/database
+environment variables above to enable the full suite; a skipped integration test
+is not acceptance evidence. The fault demonstration is also part of enabled pytest.
+See fault operation and executed Phase 6 results.
+
+```bash
+python scripts/check_fault_pipeline.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator --env-file .env --output outputs/phase6-fault-debug.json
+```

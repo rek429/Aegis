@@ -3,13 +3,14 @@
 The target system separates simulation, telemetry collection, and operator access.
 Standalone simulation, framed TCP communication, the collector, minimum telemetry
 persistence, read APIs and explicitly enabled local simulated commands are
-implemented. Full operator authentication and the integrated React interface
+implemented, along with fault injection and durable health alerts.
+Full operator authentication and the integrated React interface
 remain future work. See [networking](networking.md) and commands.
 
 ```mermaid
 flowchart LR
     SIM[C++ simulator] <-->|Framed JSON over TCP| COL[Python collector]
-    COL <-->|Transactions and durable commands| DB[(PostgreSQL)]
+    COL <-->|Transactions, commands and alerts| DB[(PostgreSQL)]
     API[FastAPI process] <-->|Queries and command submission| DB
     UI[React dashboard] <-->|HTTP and WebSocket| API
 ```
@@ -23,9 +24,10 @@ writer serializes each socket's messages. No database or HTTP dependencies enter
 the simulation library. Physics, transport, and rendering are independently testable.
 
 The collector owns TCP connections, protocol validation, ingestion and durable
-command dispatch. Health-rule evaluation remains future work. The API is a separate
-process so reloads and API
-worker counts cannot duplicate listeners. Start with one collector and one API
+command dispatch. Health rules evaluate newer validated telemetry in the same
+transaction as storage; a bounded maintenance task checks communication freshness.
+Durable alerts retain identity, telemetry evidence and recovery across boots. The
+API is a separate process so reloads and worker counts cannot duplicate listeners. Start with one collector and one API
 process. PostgreSQL stores authoritative command state and validated observations.
 API and collector configuration share one Python package; neither imports the UI.
 
@@ -77,6 +79,7 @@ circular-orbit models through TCP, Python, PostgreSQL and HTTP. It includes
 validated telemetry, reconnection, deduplication and bounded historical queries.
 Longer integrity runs, measured performance and storage lifecycle remain to verify.
 Acknowledged commands now use durable intent and bounded in-boot deduplication.
-Physical fault injection, the secured UI, and broader reliability measurements
-remain later work. UDP, flight qualification, real uplinks, ML detection, cloud hosting,
-and high-fidelity orbital prediction are outside the required scope.
+Deterministic physical/sensor/transport fault schedules and evidence-based recovery
+are implemented; the secured UI and broader reliability measurements remain later
+work. See fault operation. UDP, flight qualification, real uplinks,
+ML detection, cloud hosting, and high-fidelity orbital prediction are outside the required scope.

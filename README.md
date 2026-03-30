@@ -11,8 +11,10 @@ The Python collector authenticates local spacecraft, validates framed TCP stream
 and can store telemetry in PostgreSQL. A separate FastAPI process exposes stored
 telemetry and explicitly enabled local simulated command controls. Commands have
 durable intent/attempt/outcome records, bounded retries and in-boot deduplication.
-The dashboard remains a starter; full operator authentication, physical fault
-recovery and live dashboard integration are not implemented.
+Replayable fault schedules affect the actual power, thermal, sensor and transport
+models. Ground health rules persist evidence-based alerts and verified recovery.
+The dashboard remains a starter; full operator authentication and live dashboard
+integration remain future work.
 
 The read API includes connection/telemetry freshness, bounded cursor pagination
 and timezone-aware history filters. Storage operations retry transient failures
@@ -21,6 +23,8 @@ drop/rejection counters. [Networking](docs/networking.md) describes the actual
 local bearer-token security boundary and repeatable reliability experiments.
 See local command control for opt-in security, five supported
 operations, uncertainty semantics and an independent-process API-to-C++ demonstration.
+Fault detection and recovery adds reproducible scenarios and durable
+alert lifecycles without automatic command issuance.
 
 This is a software simulation with simplified models, not flight software or a
 connection to real spacecraft. No paid services or satellite hardware are needed.

@@ -161,3 +161,12 @@ never extends past expiry. The dispatcher tries at most three times at roughly
 one-second intervals within that budget. Maintenance is bounded to 16 due records
 per transaction. Unknown results are reconciled only by valid original-boot terminal
 evidence, not telemetry inference or a late receipt ACK.
+
+
+## Fault-profile telemetry extensions
+
+Phase 6 optionally adds typed `sensor_validity.temperature` and
+`subsystem_status.solar/thermal` booleans to the telemetry payload schema.
+Default snapshots/fixtures are unchanged. Fault-profile consumers must use the
+updated schema. Invalid sensor placeholders are finite and explicitly marked;
+NaN/out-of-range packets remain invalid. See fault telemetry rules.
