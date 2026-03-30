@@ -49,3 +49,4 @@ jobs:
           python scripts/check_telemetry_link.py --binary "$AEGIS_SIMULATOR_BINARY"
           python scripts/check_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY"
           python scripts/check_command_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --output outputs/commands-ci.json
+          python scripts/check_fault_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --output outputs/faults-ci.json
