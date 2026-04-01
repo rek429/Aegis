@@ -149,6 +149,8 @@ class Collector:
         self._writers: set[asyncio.StreamWriter] = set()
         self._write_locks: dict[asyncio.StreamWriter, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        self._dispatch_tasks: set[asyncio.Task[None]] = set()
+        self._closing = False
         self._out_sequences: Counter[str] = Counter()
         self.server: asyncio.Server | None = None
 
@@ -160,6 +162,7 @@ class Collector:
                 self.metrics["diagnostic_drops"] += 1
 
     async def start(self, host: str = "127.0.0.1", port: int = 9100) -> int:
+        self._closing = False
         if not ipaddress.ip_address(host).is_loopback:
             raise ValueError("collector_requires_loopback")
         self.server = await asyncio.start_server(
@@ -195,7 +198,7 @@ class Collector:
     def _accept(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        if len(self._writers) >= self.connection_limit:
+        if self._closing or len(self._writers) >= self.connection_limit:
             self.metrics["connection_limit_rejections"] += 1
             writer.close()
             return
@@ -260,16 +263,18 @@ class Collector:
     ) -> None:
         assert self.command_store is not None
         try:
-            while True:
+            while not self._closing:
                 async with asyncio.timeout(self.timeout):
                     attempt = await self.command_store.claim(
                         identity, boot, self.boot_id
                     )
-                    if attempt is not None:
+                    if attempt is not None and not self._closing:
                         async with write_lock:
                             if await self.command_store.authorized(
                                 attempt["attempt_id"], identity, boot, self.boot_id
                             ):
+                                if self._closing:
+                                    return
                                 raw = self._envelope(
                                     identity, "command", attempt["payload"]
                                 )
@@ -385,6 +390,8 @@ class Collector:
                 dispatcher_task = asyncio.create_task(
                     self._dispatch(identity, boot, writer, write_lock)
                 )
+                self._dispatch_tasks.add(dispatcher_task)
+                dispatcher_task.add_done_callback(self._dispatch_tasks.discard)
             while True:
                 incoming_telemetry = False
                 message = self.protocol.decode(
@@ -499,21 +506,23 @@ class Collector:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
     async def close(self) -> None:
-        if self._health_task is not None:
-            self._health_task.cancel()
-            await asyncio.gather(self._health_task, return_exceptions=True)
-        if self._maintenance_task is not None:
-            self._maintenance_task.cancel()
-            await asyncio.gather(self._maintenance_task, return_exceptions=True)
+        # Quiesce producers before awaiting transaction/maintenance cleanup.
+        # Client rollback can delay its finally block, so cancel child dispatchers
+        # directly rather than letting them retry while cleanup is pending.
+        self._closing = True
         if self.server is not None:
             self.server.close()
         # Newer asyncio servers wait for client transports too. Close/cancel
         # clients before awaiting the listening server's complete shutdown.
         for writer in list(self._writers):
             writer.close()
-        for task in list(self._tasks):
+        tasks = set(self._tasks) | self._dispatch_tasks
+        for background in (self._health_task, self._maintenance_task):
+            if background is not None:
+                tasks.add(background)
+        for task in tasks:
             task.cancel()
-        if self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         if self.server is not None:
             await self.server.wait_closed()

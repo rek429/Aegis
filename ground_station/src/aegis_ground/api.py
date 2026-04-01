@@ -26,6 +26,7 @@ def create_app(
     command_origin: str = "http://127.0.0.1:8100",
     schema_dir: FilePath = FilePath("protocols/schemas"),
     command_clock: Callable[[], float] = time.monotonic,
+    dashboard_dir: FilePath | None = None,
 ) -> FastAPI:
     database = Database(url)
 
@@ -125,4 +126,14 @@ def create_app(
             raise HTTPException(404, "alert_not_found")
         return row
 
+    from aegis_ground.dashboard import router as dashboard_router
+
+    app.include_router(dashboard_router(database, command_origin))
+    if dashboard_dir is not None:
+        from fastapi.staticfiles import StaticFiles
+
+        directory = dashboard_dir.resolve(strict=True)
+        if not (directory / "index.html").is_file():
+            raise ValueError("dashboard_build_required")
+        app.mount("/", StaticFiles(directory=directory, html=True), name="dashboard")
     return app

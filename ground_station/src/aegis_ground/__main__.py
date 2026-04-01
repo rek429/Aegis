@@ -22,6 +22,7 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--schemas", type=Path, default=Path("protocols/schemas"))
     parser.add_argument("--health-config", type=str)
+    parser.add_argument("--dashboard-dir", type=Path)
     args = parser.parse_args()
     if not any((args.show_config, args.collect, args.api, args.migrate)):
         parser.print_help()
@@ -73,6 +74,7 @@ def main() -> None:
                         else None,
                         command_origin=f"http://{address}:{settings.api_port}",
                         schema_dir=args.schemas,
+                        dashboard_dir=args.dashboard_dir,
                     ),
                     host=settings.bind_host,
                     port=settings.api_port,
@@ -82,6 +84,8 @@ def main() -> None:
                     access_log=False,
                     server_header=False,
                     proxy_headers=False,
+                    ws_max_size=4096,
+                    ws_max_queue=1,
                 )
         except Exception:
             parser.error("database_or_api_startup_failed")
