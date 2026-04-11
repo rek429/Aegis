@@ -1,15 +1,20 @@
-# Dashboard foundation
+# Mission control dashboard
 
-This React/TypeScript starter is buildable but has no live telemetry, commands,
-or authentication. See the repository development guide.
+React, TypeScript, Tailwind and Recharts views of actual AEGIS records: overview,
+subsystems, telemetry history, faults and read-only command activity.
 
 ```sh
 npm ci
 npm run check
+npm test
 npm run build
-npm run dev
 ```
 
+Serve the built `dist/` through FastAPI using `--dashboard-dir dashboard/dist`
+from the repository root. The Vite development server does not proxy the API.
+See dashboard operation for setup, bounds, security and
+real-process browser verification. No browser token configuration is required.
+
 Derived from the Vite React/TypeScript starter (create-vite 9.3.4); application
-content and styling are specific to AEGIS. Dependency licenses remain in the
-package inventory and installed distributions.
+components and styling are specific to AEGIS. Preserve [third-party notices](THIRD_PARTY_NOTICES.md)
+and licenses in the package inventory and installed distributions.

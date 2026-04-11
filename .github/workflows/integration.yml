@@ -50,3 +50,18 @@ jobs:
           python scripts/check_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY"
           python scripts/check_command_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --output outputs/commands-ci.json
           python scripts/check_fault_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --output outputs/faults-ci.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+      - name: Build dashboard and prepare headless browser
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium --only-shell
+      - name: Actual dashboard pipeline
+        run: |
+          mkdir -p outputs
+          touch outputs/ci-browser.env
+          python scripts/check_dashboard_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/browser-ci

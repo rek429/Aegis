@@ -62,7 +62,7 @@ def main() -> None:
         )
     if args.dashboard:
         npm = "npm.cmd" if os.name == "nt" else "npm"
-        for task in ("check", "build"):
+        for task in ("check", "test", "build"):
             subprocess.run(
                 [npm, "run", task], cwd=ROOT / "dashboard", check=True, timeout=300
             )
