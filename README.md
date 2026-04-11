@@ -13,8 +13,9 @@ telemetry and explicitly enabled local simulated command controls. Commands have
 durable intent/attempt/outcome records, bounded retries and in-boot deduplication.
 Replayable fault schedules affect the actual power, thermal, sensor and transport
 models. Ground health rules persist evidence-based alerts and verified recovery.
-The dashboard remains a starter; full operator authentication and live dashboard
-integration remain future work.
+The React mission-control dashboard shows live telemetry, bounded history, fault
+evidence and read-only command activity. Operator authentication and browser
+command submission remain Phase 8 work. See dashboard operation.
 
 The read API includes connection/telemetry freshness, bounded cursor pagination
 and timezone-aware history filters. Storage operations retry transient failures
@@ -34,7 +35,7 @@ connection to real spacecraft. No paid services or satellite hardware are needed
 - `simulator/`: C++ library, diagnostic executable, and GoogleTest tests.
 - `ground_station/`: AsyncIO collector, PostgreSQL storage, read API and tests.
 - `protocols/`: shared versioned JSON schemas and conformance examples.
-- `dashboard/`: React and TypeScript starter; no mission data yet.
+- `dashboard/`: React/TypeScript mission control with Tailwind and Recharts.
 - `infrastructure/`: loopback-only PostgreSQL development service.
 - `docs/`: architecture, requirements, protocol, setup, and verification.
 - `scripts/`: reproducible local checks.

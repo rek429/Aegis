@@ -142,3 +142,16 @@ See fault operation and executed Phase 6 results.
 ```bash
 python scripts/check_fault_pipeline.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator --env-file .env --output outputs/phase6-fault-debug.json
 ```
+
+## Dashboard verification
+
+Run `npm test` and `npm run check` in `dashboard/` for the component/helper/hook
+suite, lint, TypeScript and formatting. Build before the real-process browser
+check. `ground_station/tests/test_dashboard.py` tests read-only projections,
+WebSocket admission/recovery, coherent boot snapshots and shutdown quiescence.
+Enable the existing PostgreSQL/binary test variables for the complete Python
+suite; skipped integration tests do not count as acceptance.
+
+Dashboard operation contains the Playwright pipeline command.
+It uses real processes and a disposable database, not mocked browser responses.
+See Phase 7 verification for the executed checks.

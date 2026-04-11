@@ -80,6 +80,14 @@ validated telemetry, reconnection, deduplication and bounded historical queries.
 Longer integrity runs, measured performance and storage lifecycle remain to verify.
 Acknowledged commands now use durable intent and bounded in-boot deduplication.
 Deterministic physical/sensor/transport fault schedules and evidence-based recovery
-are implemented; the secured UI and broader reliability measurements remain later
-work. See fault operation. UDP, flight qualification, real uplinks,
+are implemented. The local read-only dashboard is implemented; full operator
+authentication and broader reliability measurements remain later work. See fault operation. UDP, flight qualification, real uplinks,
 ML detection, cloud hosting, and high-fidelity orbital prediction are outside the required scope.
+
+## Dashboard read boundary
+
+The API optionally serves the built React UI. Independent read snapshots use
+repeatable-read PostgreSQL transactions and a bounded local WebSocket; browser
+backpressure cannot block the collector. Private command capability remains
+outside the browser. See dashboard operation for endpoints,
+resource limits, clocks, gap handling and remaining authentication work.
