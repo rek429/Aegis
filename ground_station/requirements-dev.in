@@ -1,6 +1,6 @@
 -r requirements-runtime.in
 mypy==1.19.1
-pytest==9.0.2
+pytest==9.0.3
 ruff==0.14.6
 types-jsonschema==4.26.0.20261006
 httpx==0.28.1
