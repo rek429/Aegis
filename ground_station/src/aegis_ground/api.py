@@ -27,6 +27,8 @@ def create_app(
     schema_dir: FilePath = FilePath("protocols/schemas"),
     command_clock: Callable[[], float] = time.monotonic,
     dashboard_dir: FilePath | None = None,
+    operator_origin: str | None = "https://127.0.0.1:8100",
+    session_seconds: int = 1800,
 ) -> FastAPI:
     database = Database(url)
 
@@ -38,6 +40,18 @@ def create_app(
             await database.close()
 
     app = FastAPI(title="AEGIS ground station", version="0.1.0", lifespan=lifespan)
+    security = None
+    if operator_origin is not None:
+        from aegis_ground.operator_api import OperatorBoundary
+        from aegis_ground.operator_api import router as operator_router
+        from aegis_ground.security import SecurityStore
+
+        security = SecurityStore(database, session_seconds)
+        app.state.security = security
+        app.add_middleware(OperatorBoundary, store=security, origin=operator_origin)
+        app.include_router(
+            operator_router(security, schema_dir, command_token is not None)
+        )
     if command_token is not None:
         from aegis_ground.command_api import router
         from aegis_ground.commands import CommandError
@@ -47,7 +61,13 @@ def create_app(
             return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
         app.include_router(
-            router(database, command_token, command_origin, schema_dir, command_clock)
+            router(
+                database,
+                command_token,
+                operator_origin or command_origin,
+                schema_dir,
+                command_clock,
+            )
         )
 
     @app.middleware("http")
@@ -128,7 +148,9 @@ def create_app(
 
     from aegis_ground.dashboard import router as dashboard_router
 
-    app.include_router(dashboard_router(database, command_origin))
+    app.include_router(
+        dashboard_router(database, operator_origin or command_origin, security)
+    )
     if dashboard_dir is not None:
         from fastapi.staticfiles import StaticFiles
 

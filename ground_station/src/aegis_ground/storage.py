@@ -273,7 +273,7 @@ class Database:
             revision = await connection.scalar(
                 text("SELECT version_num FROM alembic_version")
             )
-            return revision == "0004_alerts"
+            return revision == "0005_operators"
 
     async def _retry(self, operation: Callable[[], Awaitable[T]]) -> T:
         # Every operation is transactional/idempotent, including uncertain commit

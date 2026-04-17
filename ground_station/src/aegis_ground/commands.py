@@ -168,13 +168,33 @@ class CommandStore:
         except (ProtocolError, TypeError, ValueError) as exc:
             raise CommandError("invalid_command", 422) from exc
 
-    async def submit(self, identity: str, request: Message) -> Message:
+    async def submit(
+        self, identity: str, request: Message, *, operator_session: str | None = None
+    ) -> Message:
         self.validate_request(identity, request)
         fingerprint = canonical_digest({"spacecraft_id": identity, **request})
         command_id = uuid.UUID(request["command_id"])
 
         async def operation() -> Message:
             async with self.database.engine.begin() as connection:
+                actor = None
+                if operator_session is not None:
+                    from fastapi import HTTPException
+
+                    from aegis_ground.security import (
+                        audit,
+                        principal,
+                        rate,
+                        security_lock,
+                    )
+                    from aegis_ground.security_schema import command_actors
+
+                    await security_lock(connection)
+                    actor = await principal(connection, operator_session)
+                    if actor["role"] not in {"operator", "administrator"}:
+                        raise HTTPException(403, "operator_required")
+                    if not await rate(connection, "command:" + str(actor["id"]), 8, 1):
+                        raise HTTPException(429, "command_rate_exceeded")
                 now = await lock(connection)
                 existing = (
                     (
@@ -186,8 +206,24 @@ class CommandStore:
                     .one_or_none()
                 )
                 if existing:
+                    if actor is not None:
+                        owner = await connection.scalar(
+                            select(command_actors.c.operator_id).where(
+                                command_actors.c.command_id == command_id
+                            )
+                        )
+                        if owner != actor["id"]:
+                            raise HTTPException(403, "command_owned_by_another_actor")
                     if existing["fingerprint"] != fingerprint:
                         raise CommandError("conflicting_command_id")
+                    if actor is not None:
+                        await audit(
+                            connection,
+                            actor["id"],
+                            "command_duplicate",
+                            str(command_id),
+                            "existing_intent",
+                        )
                     return public(dict(existing))
                 craft = (
                     (
@@ -246,6 +282,19 @@ class CommandStore:
                     .mappings()
                     .one()
                 )
+                if actor is not None:
+                    await connection.execute(
+                        insert(command_actors).values(
+                            command_id=command_id, operator_id=actor["id"]
+                        )
+                    )
+                    await audit(
+                        connection,
+                        actor["id"],
+                        "command_submitted",
+                        str(command_id),
+                        "queued",
+                    )
                 await connection.execute(
                     insert(command_events).values(
                         command_id=command_id,

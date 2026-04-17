@@ -68,7 +68,7 @@ def router(
             local = False
     if (
         not local
-        or parsed.scheme != "http"
+        or parsed.scheme not in {"http", "https"}
         or parsed.path
         or parsed.query
         or parsed.fragment
@@ -136,7 +136,13 @@ def router(
             value = strict_json(bytes(body))
         except ProtocolError as exc:
             raise HTTPException(422, "invalid_command_json") from exc
-        return await store.submit(identity, value)
+        return await store.submit(
+            identity,
+            value,
+            operator_session=request.cookies.get("__Host-aegis-session")
+            if hasattr(request.state, "operator")
+            else None,
+        )
 
     @routes.get("/api/v1/commands/{command_id}")
     async def get(command_id: CommandID) -> dict[str, Any]:

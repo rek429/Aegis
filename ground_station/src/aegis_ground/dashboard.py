@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import Select, func, select
 
+from aegis_ground.security import COOKIE, SecurityStore
 from aegis_ground.storage import (
     Database,
     _freshness,
@@ -127,7 +128,9 @@ class SnapshotReader:
                 }
 
 
-def router(database: Database, origin: str) -> APIRouter:
+def router(
+    database: Database, origin: str, security: SecurityStore | None = None
+) -> APIRouter:
     routes = APIRouter(tags=["dashboard read only"])
     clients: set[WebSocket] = set()
     authority = urlsplit(origin).netloc
@@ -201,10 +204,32 @@ def router(database: Database, origin: str) -> APIRouter:
             return
         clients.add(socket)
         try:
+            if security is not None:
+                try:
+                    if socket.url.scheme != "wss":
+                        raise HTTPException(403, "secure_transport_required")
+                    await security.authenticate(socket.cookies.get(COOKIE))
+                except HTTPException:
+                    await socket.close(code=1008)
+                    return
             await socket.accept()
             while True:
                 try:
                     async with asyncio.timeout(5):
+                        if security is not None:
+                            try:
+                                await security.authenticate(socket.cookies.get(COOKIE))
+                            except HTTPException:
+                                await security.record(
+                                    None,
+                                    "websocket_revoked",
+                                    "connection",
+                                    "session_invalid",
+                                )
+                                await socket.close(
+                                    code=1008, reason="session_expired_or_revoked"
+                                )
+                                return
                         snapshot = await SnapshotReader(database).read(identity)
                     async with asyncio.timeout(1):
                         await socket.send_json(jsonable_encoder(snapshot))
