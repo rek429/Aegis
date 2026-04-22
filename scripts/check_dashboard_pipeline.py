@@ -116,6 +116,7 @@ async def run(
             "-m",
             "aegis_ground",
             "--api",
+            "--test-read-api",
             "--dashboard-dir",
             "dashboard/dist",
         )

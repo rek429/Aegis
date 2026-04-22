@@ -96,7 +96,9 @@ async def run(binary: Path, env_file: Path | None) -> None:
 
         await spawn(sys.executable, "-m", "aegis_ground", "--collect", collect=True)
         await asyncio.wait_for(ready.wait(), 10)
-        api = await spawn(sys.executable, "-m", "aegis_ground", "--api")
+        api = await spawn(
+            sys.executable, "-m", "aegis_ground", "--api", "--test-read-api"
+        )
         async with httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{api_port}", timeout=2, trust_env=False
         ) as http:
@@ -158,7 +160,9 @@ async def run(binary: Path, env_file: Path | None) -> None:
                 if row["payload"] != reference:
                     raise RuntimeError("stored_payload_does_not_match_model")
             await stop(api)
-            await spawn(sys.executable, "-m", "aegis_ground", "--api")
+            await spawn(
+                sys.executable, "-m", "aegis_ground", "--api", "--test-read-api"
+            )
             await wait_ready()
             latest = (await http.get("/api/v1/spacecraft/AEGIS-SAT-001/latest")).json()
             if latest["telemetry_sequence"] != 20:

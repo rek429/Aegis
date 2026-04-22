@@ -126,7 +126,9 @@ async def profile(binary: Path, values: dict[str, str], hz: int, count: int) -> 
             raise RuntimeError(
                 "collector_startup_failed: " + "; ".join(diagnostics)
             ) from exc
-        await spawn("api", sys_executable(), "-m", "aegis_ground", "--api")
+        await spawn(
+            "api", sys_executable(), "-m", "aegis_ground", "--api", "--test-read-api"
+        )
         async with httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{api_port}",
             timeout=5,

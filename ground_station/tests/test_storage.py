@@ -85,7 +85,8 @@ def test_persistence_deduplication_conflict_and_boot_boundaries(isolated_databas
 def test_api_readiness_failure_is_sanitized_and_liveness_is_independent():
     async def scenario():
         app = create_app(
-            "postgresql+psycopg://aegis:synthetic-private@127.0.0.1:1/aegis_test_offline"
+            "postgresql+psycopg://aegis:synthetic-private@127.0.0.1:1/aegis_test_offline",
+            operator_origin=None,
         )
         async with (
             app.router.lifespan_context(app),
@@ -134,7 +135,10 @@ def test_read_api_restarts_preserve_data_and_query_limits(isolated_database):
         finally:
             await db.close()
         for _ in range(2):
-            app = create_app(isolated_database.render_as_string(hide_password=False))
+            app = create_app(
+                isolated_database.render_as_string(hide_password=False),
+                operator_origin=None,
+            )
             async with (
                 app.router.lifespan_context(app),
                 httpx.AsyncClient(

@@ -103,6 +103,7 @@ def test_killed_collector_recovers_unknown_command_without_automatic_reissue(
             app = create_app(
                 isolated_database.render_as_string(hide_password=False),
                 command_token=TOKEN,
+                operator_origin=None,
             )
             async with (
                 app.router.lifespan_context(app),

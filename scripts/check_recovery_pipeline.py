@@ -171,7 +171,9 @@ async def experiment(binary: Path, env_file: Path) -> dict:
                     await asyncio.sleep(0.05)
 
         col = await collector()
-        api = await spawn(sys.executable, "-m", "aegis_ground", "--api")
+        api = await spawn(
+            sys.executable, "-m", "aegis_ground", "--api", "--test-read-api"
+        )
         async with httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{api_port}", timeout=5, trust_env=False
         ) as http:
@@ -204,7 +206,9 @@ async def experiment(binary: Path, env_file: Path) -> dict:
             first = await wait_sequence(10)
             first_boot = str(first["boot_id"])
             await stop(api)
-            await spawn(sys.executable, "-m", "aegis_ground", "--api")
+            await spawn(
+                sys.executable, "-m", "aegis_ground", "--api", "--test-read-api"
+            )
             await api_ready()
             if (await http.get("/api/v1/spacecraft/AEGIS-SAT-001/latest")).json()[
                 "telemetry_sequence"

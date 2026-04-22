@@ -140,7 +140,9 @@ class Rig:
         self.readers = []
         self.process = await self.spawn()
         self.app = create_app(
-            target.render_as_string(hide_password=False), command_token=TOKEN
+            target.render_as_string(hide_password=False),
+            command_token=TOKEN,
+            operator_origin=None,
         )
         self.lifespan = self.app.router.lifespan_context(self.app)
         await self.lifespan.__aenter__()

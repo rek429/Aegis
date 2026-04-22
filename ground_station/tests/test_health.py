@@ -270,7 +270,9 @@ def test_alert_api_guard_acknowledgment_does_not_clear_active_fault(isolated_dat
         await db.save(sample(boot, 1, temperature_c=80))
         token = "operator_test_" + "x" * 32
         app = create_app(
-            isolated_database.render_as_string(hide_password=False), command_token=token
+            isolated_database.render_as_string(hide_password=False),
+            command_token=token,
+            operator_origin=None,
         )
         try:
             async with (

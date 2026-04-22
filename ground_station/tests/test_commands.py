@@ -434,6 +434,7 @@ def test_command_api_security_and_input_boundaries(isolated_database, case, stat
                 isolated_database.render_as_string(hide_password=False),
                 command_token=TOKEN,
                 command_origin=ORIGIN,
+                operator_origin=None,
             )
             headers = {
                 "X-AEGIS-Command-Token": TOKEN,
@@ -494,6 +495,7 @@ def test_command_api_submission_idempotency_status_and_rate_limit(isolated_datab
                 isolated_database.render_as_string(hide_password=False),
                 command_token=TOKEN,
                 command_clock=lambda: clock[0],
+                operator_origin=None,
             )
             headers = {"X-AEGIS-Command-Token": TOKEN}
             async with (

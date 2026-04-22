@@ -30,7 +30,9 @@ def test_read_projection_does_not_grant_command_authority(isolated_database):
 
     row = asyncio.run(seeded())
     app = create_app(
-        isolated_database.render_as_string(hide_password=False), command_token=TOKEN
+        isolated_database.render_as_string(hide_password=False),
+        command_token=TOKEN,
+        operator_origin=None,
     )
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1)) as client:
         activity = client.get(f"/api/v1/spacecraft/{IDENTITY}/command-activity").json()
@@ -64,7 +66,9 @@ def test_read_projection_does_not_grant_command_authority(isolated_database):
     ],
 )
 def test_live_origin_and_host_guards(isolated_database, origin, host):
-    app = create_app(isolated_database.render_as_string(hide_password=False))
+    app = create_app(
+        isolated_database.render_as_string(hide_password=False), operator_origin=None
+    )
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1)) as client:
         headers = {"host": host}
         if origin:
@@ -79,7 +83,9 @@ def test_live_origin_and_host_guards(isolated_database, origin, host):
 
 
 def test_live_client_bound_disconnect_and_reconnect(isolated_database):
-    app = create_app(isolated_database.render_as_string(hide_password=False))
+    app = create_app(
+        isolated_database.render_as_string(hide_password=False), operator_origin=None
+    )
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1)) as client:
         with contextlib.ExitStack() as stack:
             sockets = [
@@ -118,7 +124,9 @@ def test_static_dashboard_and_database_failure_channel(
 ):
     (tmp_path / "index.html").write_text("<title>AEGIS test build</title>")
     app = create_app(
-        isolated_database.render_as_string(hide_password=False), dashboard_dir=tmp_path
+        isolated_database.render_as_string(hide_password=False),
+        dashboard_dir=tmp_path,
+        operator_origin=None,
     )
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1)) as client:
         assert "AEGIS test build" in client.get("/").text

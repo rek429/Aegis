@@ -127,7 +127,10 @@ def test_api_time_filters_registration_health_and_query_errors(isolated_database
                 )
         finally:
             await db.close()
-        app = create_app(isolated_database.render_as_string(hide_password=False))
+        app = create_app(
+            isolated_database.render_as_string(hide_password=False),
+            operator_origin=None,
+        )
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(

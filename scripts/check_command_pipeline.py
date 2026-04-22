@@ -113,7 +113,7 @@ async def run(binary: Path, env_file: Path | None) -> dict:
         await asyncio.sleep(3.3)
         await spawn(sys.executable, "-m", "aegis_ground", "--collect")
         await asyncio.wait_for(ready.wait(), 30)
-        await spawn(sys.executable, "-m", "aegis_ground", "--api")
+        await spawn(sys.executable, "-m", "aegis_ground", "--api", "--test-read-api")
         async with httpx.AsyncClient(
             base_url=origin,
             timeout=5,
