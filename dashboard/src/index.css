@@ -567,3 +567,44 @@ footer {
     grid-template-columns: 90px 1fr;
   }
 }
+/* Operator controls share the mission dashboard's existing visual language. */
+.login {
+  max-width: 520px;
+  margin: 8vh auto;
+  padding: 20px;
+}
+.login form,
+.account-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: end;
+  margin: 20px 0;
+}
+.login form {
+  flex-direction: column;
+  align-items: stretch;
+}
+input {
+  color: inherit;
+  background: #172333;
+  border: 1px solid #34465d;
+  border-radius: 6px;
+  padding: 10px;
+  max-width: 100%;
+}
+.operator-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 24px;
+  border-bottom: 1px solid #263143;
+  font-size: 12px;
+}
+.command-design form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}

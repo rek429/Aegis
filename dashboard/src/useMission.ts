@@ -54,8 +54,12 @@ export function useMission(identity: string, range: string) {
         }
       }
       socket.onerror = () => socket?.close()
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (active) {
+          if (event?.reason === 'session_expired_or_revoked') {
+            window.dispatchEvent(new Event('aegis-session-expired'))
+            return
+          }
           setLink('Interrupted')
           retry = setTimeout(connect, delay)
           delay = Math.min(8000, delay * 2)

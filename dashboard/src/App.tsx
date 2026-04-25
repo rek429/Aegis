@@ -3,6 +3,9 @@ import { commandState, display, get, number, utc } from './data'
 import type { Craft } from './data'
 import { useMission } from './useMission'
 import './App.css'
+import CommandPanel from './CommandPanel'
+import Administration from './Administration'
+import { useOperator } from './session'
 const Chart = lazy(() => import('./Chart'))
 function Badge({
   children,
@@ -41,6 +44,7 @@ const operations = {
   clear_fault: 'Only telemetry_overflow. Does not clear physical alerts.',
 }
 export default function App() {
+  const operator = useOperator()
   const [craft, setCraft] = useState<Craft[]>([]),
     [identity, setIdentity] = useState(''),
     [range, setRange] = useState('5'),
@@ -114,18 +118,23 @@ export default function App() {
         </a>
         <p className="nav-label">GROUND SEGMENT / LOCAL</p>
         <nav aria-label="Mission navigation">
-          {['Overview', 'Subsystems', 'Telemetry', 'Faults', 'Commands'].map(
-            (name, i) => (
-              <button
-                key={name}
-                aria-current={page === name ? 'page' : undefined}
-                onClick={() => setPage(name)}
-              >
-                <span className="nav-number">0{i + 1}</span>
-                {name}
-              </button>
-            ),
-          )}
+          {[
+            'Overview',
+            'Subsystems',
+            'Telemetry',
+            'Faults',
+            'Commands',
+            ...(operator?.role === 'administrator' ? ['Administration'] : []),
+          ].map((name, i) => (
+            <button
+              key={name}
+              aria-current={page === name ? 'page' : undefined}
+              onClick={() => setPage(name)}
+            >
+              <span className="nav-number">0{i + 1}</span>
+              {name}
+            </button>
+          ))}
         </nav>
         <div className="side-footer">
           <span className="status-dot" /> SOFTWARE SIMULATION
@@ -498,7 +507,11 @@ export default function App() {
               <section className="panel">
                 <div className="panel-head">
                   <h2>Command activity</h2>
-                  <Badge>READ ONLY</Badge>
+                  <Badge>
+                    {operator && operator.role !== 'observer'
+                      ? 'AUTHORIZED COMMANDS'
+                      : 'READ ONLY'}
+                  </Badge>
                 </div>
                 {page === 'Commands' && (
                   <div className="command-design">
@@ -518,11 +531,19 @@ export default function App() {
                       </select>
                     </label>
                     <p>{operations[operation]}</p>
-                    <p className="notice">
-                      Browser submission is deferred to Phase 8 authentication.
-                      No command capability is sent to this browser. Use the
-                      guarded local API workflow.
-                    </p>
+                    {!operator && (
+                      <p className="notice">
+                        Browser submission is deferred to Phase 8
+                        authentication. No command capability is sent to this
+                        browser. Use the guarded local API workflow.
+                      </p>
+                    )}
+                    <CommandPanel
+                      key={`${identity}:${snapshot?.spacecraft?.active_boot_id}:${operation}`}
+                      identity={identity}
+                      boot={snapshot?.spacecraft?.active_boot_id}
+                      operation={operation}
+                    />
                   </div>
                 )}
                 {snapshot?.commands.length ? (
@@ -593,6 +614,7 @@ export default function App() {
             )}
           </>
         )}
+        {page === 'Administration' && <Administration />}
         {detail !== null && (
           <section className="panel evidence" aria-label="Selected evidence">
             <div className="panel-head">
@@ -604,7 +626,10 @@ export default function App() {
         )}
         <footer>
           AEGIS / LOCAL OPERATIONS{' '}
-          <span>C++ models → PostgreSQL · read-only browser</span>
+          <span>
+            C++ models → PostgreSQL ·{' '}
+            {operator ? `${operator.role} session` : 'read-only browser'}
+          </span>
         </footer>
       </main>
     </div>

@@ -87,6 +87,8 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     cache: 'no-store',
   })
+  if (response.status === 401)
+    window.dispatchEvent(new Event('aegis-session-expired'))
   if (!response.ok) throw new Error(`Request failed (${response.status})`)
   return response.json() as Promise<T>
 }
