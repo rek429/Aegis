@@ -65,3 +65,5 @@ jobs:
           mkdir -p outputs
           touch outputs/ci-browser.env
           python scripts/check_dashboard_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/browser-ci
+      - name: HTTPS operator security demonstration
+        run: python scripts/check_security_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/security-browser-ci
