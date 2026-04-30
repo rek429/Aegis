@@ -14,8 +14,8 @@ durable intent/attempt/outcome records, bounded retries and in-boot deduplicatio
 Replayable fault schedules affect the actual power, thermal, sensor and transport
 models. Ground health rules persist evidence-based alerts and verified recovery.
 The React mission-control dashboard shows live telemetry, bounded history, fault
-evidence and read-only command activity. Operator authentication and browser
-command submission remain Phase 8 work. See dashboard operation.
+evidence and command activity. Local HTTPS operator sessions, three roles, durable security audit and authorized
+browser command submission are implemented. See dashboard operation and operator setup.
 
 The read API includes connection/telemetry freshness, bounded cursor pagination
 and timezone-aware history filters. Storage operations retry transient failures

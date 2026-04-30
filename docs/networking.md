@@ -66,7 +66,7 @@ Run the collector and API in **separate** WSL terminals:
 ```
 
 ```bash
-~/.venvs/aegis/bin/python -m aegis_ground --api --env-file .env
+~/.venvs/aegis/bin/python -m aegis_ground --api --env-file .env --tls-cert .local/tls/cert.pem --tls-key .local/tls/key.pem
 ```
 
 Run the simulator in a third terminal:
@@ -281,3 +281,5 @@ readiness polling as well as later transport failures. They do not by themselves
 establish how many failures occurred after readiness; latency samples cover
 post-readiness latest queries. Interpret those counters alongside the durable
 telemetry ledger and report this measurement boundary.
+
+Normal API reads now require local HTTPS operator sessions. Follow operator setup before launching the API; the simulator/collector remain independent of browser login.

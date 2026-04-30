@@ -155,3 +155,26 @@ suite; skipped integration tests do not count as acceptance.
 Dashboard operation contains the Playwright pipeline command.
 It uses real processes and a disposable database, not mocked browser responses.
 See Phase 7 verification for the executed checks.
+
+## Operator security verification
+
+`ground_station/tests/test_security.py` uses disposable PostgreSQL databases to
+check passwords, secure cookies, rotation/logout, the role matrix with actual
+command admission, CSRF/Origin/Host/body validation, revocation across application
+instances, WebSocket expiry/revocation, expiry at command admission, duplicate
+ownership/atomic audit, persisted throttles and safe database failures. The Phase 7
+shutdown regression remains unchanged. Historical unauthenticated fixtures explicitly
+select the legacy test factory; normal deployment is secured by default.
+
+Frontend tests add session recovery/expiry, unavailable recovery, login/logout,
+observer controls, duplicate-click suppression and replay of the same intent after
+a lost response. `scripts/check_security_pipeline.py` is the actual HTTPS browser/C++
+acceptance command; operator setup documents it. It uses random
+test accounts, an owned certificate/database and all five real operations, including
+an incompatible-rate rejection. It restarts the API with a live session and checks
+ingestion after logout. API responses are not mocked.
+
+Dependency checks use `npm audit` and the locked Python inventory with
+`pip-audit --require-hashes --disable-pip -r ground_station/requirements-dev.lock`.
+Keep audit tools in a separate tooling venv. Reports/screenshots stay ignored.
+A clean advisory scan is not proof that the application has no vulnerabilities.

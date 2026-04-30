@@ -69,8 +69,9 @@ origin. Loopback alone does not prevent browser-originated local requests.
 No wildcard CORS, shell execution, default passwords, or public bind override in
 this early mode. Secrets remain in ignored environment files and are redacted.
 Remote clients, local malware, and hostile privileged host users are outside this
-development trust model. Full operator sessions, CSRF protection, roles, auditing,
-and WebSocket session checks are required before the final operator workflow.
+development trust model. Operator HTTPS sessions, CSRF protection, roles, auditing
+and per-snapshot WebSocket authority checks are implemented. See the
+[threat model](security.md) and operator operation.
 
 ## Scope boundaries
 
@@ -80,8 +81,8 @@ validated telemetry, reconnection, deduplication and bounded historical queries.
 Longer integrity runs, measured performance and storage lifecycle remain to verify.
 Acknowledged commands now use durable intent and bounded in-boot deduplication.
 Deterministic physical/sensor/transport fault schedules and evidence-based recovery
-are implemented. The local read-only dashboard is implemented; full operator
-authentication and broader reliability measurements remain later work. See fault operation. UDP, flight qualification, real uplinks,
+are implemented. The dashboard includes authenticated role-aware command controls.
+Broader performance qualification remains later work. See fault operation. UDP, flight qualification, real uplinks,
 ML detection, cloud hosting, and high-fidelity orbital prediction are outside the required scope.
 
 ## Dashboard read boundary
@@ -90,4 +91,7 @@ The API optionally serves the built React UI. Independent read snapshots use
 repeatable-read PostgreSQL transactions and a bounded local WebSocket; browser
 backpressure cannot block the collector. Private command capability remains
 outside the browser. See dashboard operation for endpoints,
-resource limits, clocks, gap handling and remaining authentication work.
+resource limits, clocks and gap handling. Session checks precede every live
+snapshot, while ingestion remains independent. Operator command admission rechecks
+session/role and atomically records actor attribution and audit with the existing
+command intent. No broker or additional service was introduced.
