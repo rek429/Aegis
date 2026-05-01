@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import re
 import socket
+import time
 import uuid
 from collections import Counter, OrderedDict, deque
 from collections.abc import Callable, Mapping
@@ -24,6 +25,7 @@ from aegis_ground.protocol import (
     read_frame,
     write_frame,
 )
+from aegis_ground.storage import save_timing
 
 
 class Sink(TypingProtocol):
@@ -284,6 +286,12 @@ class Collector:
                                     raw,
                                     asyncio.get_running_loop().time() + self.timeout,
                                 )
+                                self.event(
+                                    "command_wire_written",
+                                    spacecraft_id=identity,
+                                    command_id=attempt["payload"]["command_id"],
+                                    monotonic_seconds=asyncio.get_running_loop().time(),
+                                )
                             else:
                                 continue
                         await self.command_store.written(
@@ -394,9 +402,9 @@ class Collector:
                 dispatcher_task.add_done_callback(self._dispatch_tasks.discard)
             while True:
                 incoming_telemetry = False
-                message = self.protocol.decode(
-                    await read_frame(reader, last_valid + self.timeout)
-                )
+                raw = await read_frame(reader, last_valid + self.timeout)
+                frame_received = loop.time()
+                message = self.protocol.decode(raw)
                 incoming_telemetry = message["message_type"] == "telemetry"
                 if incoming_telemetry:
                     self.metrics["telemetry_frames_received"] += 1
@@ -417,6 +425,13 @@ class Collector:
                     continue
                 last_valid = loop.time()
                 if message["message_type"] == "command_ack":
+                    self.event(
+                        "command_wire_ack",
+                        spacecraft_id=identity,
+                        command_id=message["payload"]["command_id"],
+                        status=message["payload"]["status"],
+                        monotonic_seconds=frame_received,
+                    )
                     assert self.command_store is not None
                     try:
                         async with asyncio.timeout(self.timeout):
@@ -457,6 +472,12 @@ class Collector:
                     battery_percent=message["payload"]["battery_percent"],
                     temperature_c=message["payload"]["temperature_c"],
                     receipt_to_sink_seconds=loop.time() - receipt,
+                    frame_to_commit_seconds=loop.time() - frame_received,
+                    envelope_to_commit_seconds=time.time()
+                    - datetime.fromisoformat(
+                        message["sent_at"].replace("Z", "+00:00")
+                    ).timestamp(),
+                    save_transaction=save_timing.get(),
                 )
         except ProtocolError as exc:
             if str(exc) == "storage_unavailable":

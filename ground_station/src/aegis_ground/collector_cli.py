@@ -15,7 +15,7 @@ from aegis_ground.commands import CommandStore
 from aegis_ground.config import Settings
 from aegis_ground.health import HealthStore
 from aegis_ground.health_rules import HealthConfig
-from aegis_ground.protocol import Message, Protocol
+from aegis_ground.protocol import Message, Protocol, strict_json
 from aegis_ground.storage import Database
 
 
@@ -55,6 +55,7 @@ async def run_collector(
     values: Mapping[str, str],
     schema_dir: Path,
     health_config: HealthConfig | None = None,
+    credentials_file: Path | None = None,
 ) -> None:
     settings = Settings.from_environment(values)
     controls = enabled(values)
@@ -62,7 +63,15 @@ async def run_collector(
         raise ValueError("commands_require_durable_database")
     token = values.get("AEGIS_SPACECRAFT_TOKEN", "")
     identity = values.get("AEGIS_SPACECRAFT_ID", "AEGIS-SAT-001")
-    collector = Collector(Protocol(schema_dir), {identity: token}, MemorySink())
+    credentials = {identity: token}
+    if credentials_file is not None:
+        with credentials_file.open("rb") as file:
+            credentials = strict_json(file.read(16385))
+        if not 1 <= len(credentials) <= 16 or not all(
+            isinstance(value, str) for value in credentials.values()
+        ):
+            raise ValueError("invalid_spacecraft_credentials")
+    collector = Collector(Protocol(schema_dir), credentials, MemorySink())
     database = (
         Database(values["AEGIS_DATABASE_URL"], health_config)
         if values.get("AEGIS_DATABASE_URL")

@@ -2,9 +2,12 @@
 
 import asyncio
 import re
+import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -39,6 +42,9 @@ from aegis_ground.protocol import Checkpoint, Message, ProtocolError, canonical_
 
 metadata = MetaData()
 T = TypeVar("T")
+save_timing: ContextVar[dict[str, float] | None] = ContextVar(
+    "save_timing", default=None
+)
 spacecraft = Table(
     "spacecraft",
     metadata,
@@ -352,7 +358,7 @@ class Database:
         payload = message["payload"]
         sequence = payload["telemetry_sequence"]
         fingerprint = canonical_digest(payload)
-        async with self.engine.begin() as connection:
+        async with self._measured_save_transaction() as connection:
             active = await connection.scalar(
                 select(spacecraft.c.active_boot_id)
                 .where(spacecraft.c.id == identity)
@@ -432,6 +438,21 @@ class Database:
                     offset["last_telemetry_sequence"],
                 )
             return True
+
+    @asynccontextmanager
+    async def _measured_save_transaction(self) -> AsyncIterator[Any]:
+        save_timing.set(None)
+        entered = time.monotonic()
+        async with self.engine.begin() as connection:
+            transaction_started = time.monotonic()
+            yield connection
+        committed = time.monotonic()
+        save_timing.set(
+            {
+                "checkout_seconds": transaction_started - entered,
+                "transaction_seconds": committed - transaction_started,
+            }
+        )
 
     async def touch(
         self, identity: str, boot_id: str, collector_boot: str, connected: bool

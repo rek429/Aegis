@@ -1,0 +1,49 @@
+"""Measurement correctness where unit mistakes would invalidate acceptance."""
+
+import asyncio
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+from test_storage import sample
+
+from aegis_ground.storage import Database, save_timing
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from benchmark_system import mib  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "value,expected", [("1GiB", 1024), ("512MiB", 512), ("1024KiB", 1), ("1048576B", 1)]
+)
+def test_container_memory_units_do_not_understate_the_total(value, expected):
+    assert mib(value) == expected
+
+
+def test_save_commit_timings_are_task_local_across_three_spacecraft(isolated_database):
+    async def scenario():
+        database = Database(isolated_database)
+        try:
+
+            async def save(index):
+                identity, boot = f"AEGIS-SAT-{index:03}", str(uuid.uuid4())
+                await database.begin_stream(identity, boot)
+                message = sample(boot, 1)
+                message["spacecraft_id"] = identity
+                assert await database.save(message)
+                observation = save_timing.get()
+                await asyncio.sleep(0)
+                assert observation is save_timing.get()
+                assert observation["transaction_seconds"] > 0
+                assert observation["checkout_seconds"] >= 0
+                assert str((await database.latest(identity))["boot_id"]) == boot
+                return observation
+
+            rows = await asyncio.gather(*(save(index) for index in range(1, 4)))
+            assert len({id(row) for row in rows}) == 3
+            assert save_timing.get() is None
+        finally:
+            await database.close()
+
+    asyncio.run(scenario())

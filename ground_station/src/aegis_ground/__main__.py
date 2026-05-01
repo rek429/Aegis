@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--schemas", type=Path, default=Path("protocols/schemas"))
     parser.add_argument("--health-config", type=str)
+    parser.add_argument("--spacecraft-credentials", type=Path)
     parser.add_argument("--dashboard-dir", type=Path)
     parser.add_argument("--tls-cert", type=Path)
     parser.add_argument("--tls-key", type=Path)
@@ -54,7 +55,12 @@ def main() -> None:
             from aegis_ground.health_rules import load_config
 
             asyncio.run(
-                run_collector(values, args.schemas, load_config(args.health_config))
+                run_collector(
+                    values,
+                    args.schemas,
+                    load_config(args.health_config),
+                    args.spacecraft_credentials,
+                )
             )
         except Exception:
             parser.error("collector_startup_failed")
