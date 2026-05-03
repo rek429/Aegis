@@ -195,6 +195,7 @@ export default function App() {
           <>
             <section
               className="mission-strip"
+              data-spacecraft={snapshot?.spacecraft?.id || ''}
               data-reading-id={reading?.id ?? ''}
               data-boot={reading?.boot_id ?? ''}
             >
@@ -559,7 +560,7 @@ export default function App() {
                       </thead>
                       <tbody>
                         {snapshot.commands.map((c) => (
-                          <tr key={c.command_id}>
+                          <tr key={c.command_id} data-command-id={c.command_id}>
                             <td className="mono">{utc(c.created_at)}</td>
                             <td>
                               {c.name}
