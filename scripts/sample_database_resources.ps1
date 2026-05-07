@@ -30,6 +30,7 @@ try {
             $value = $stdout.GetAwaiter().GetResult() | ConvertFrom-Json
             $entry = [ordered]@{
                 sampled_utc = [DateTime]::UtcNow.ToString('o')
+                monotonic_seconds = $clock.Elapsed.TotalSeconds
                 MemUsage = $value.MemUsage
                 CPUPerc = $value.CPUPerc
                 PIDs = $value.PIDs

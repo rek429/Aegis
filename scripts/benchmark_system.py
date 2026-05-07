@@ -109,6 +109,13 @@ def sampled_database(path: Path) -> dict:
     raise RuntimeError("database_resource_sample_unavailable")
 
 
+def clock_offsets(
+    monotonic_elapsed: float, wall_elapsed: float, boot_elapsed: float
+) -> tuple[float, float]:
+    """UTC corrections do not invalidate continuous monotonic elapsed timing."""
+    return abs(wall_elapsed - monotonic_elapsed), abs(boot_elapsed - monotonic_elapsed)
+
+
 async def run(args) -> None:
     craft_count, hz, seconds = PROFILES[args.profile]
     count = hz * seconds
@@ -393,7 +400,23 @@ async def run(args) -> None:
                 browser.stdin.close()
                 next_docker, next_progress = t0, t0 + 30
                 docker = None
+                native_anchor = None
+                native_mono_anchor = time.monotonic()
+                if args.docker_samples:
+                    anchor = sampled_database(args.docker_samples)
+                    if "monotonic_seconds" in anchor:
+                        age = (
+                            time.time()
+                            - datetime.fromisoformat(
+                                anchor["sampled_utc"].replace("Z", "+00:00")
+                            ).timestamp()
+                        )
+                        native_anchor = anchor["monotonic_seconds"] + age
+                        native_mono_anchor = time.monotonic()
+                native_elapsed_error = 0.0
+                last_wall_offset, last_clock_step = 0.0, -1000.0
                 drift = 0.0
+                suspend_delta = 0.0
                 async with asyncio.timeout(seconds + 45):
                     while (
                         any(child.returncode is None for child in senders.values())
@@ -401,19 +424,23 @@ async def run(args) -> None:
                     ):
                         now = time.monotonic()
                         elapsed = now - t0
-                        drift = max(
-                            drift,
-                            abs((time.time() - wall0) - elapsed),
-                            abs(
-                                time.clock_gettime(time.CLOCK_BOOTTIME)
-                                - boot0
-                                - elapsed
-                            ),
+                        signed_wall_offset = time.time() - wall0 - elapsed
+                        if abs(signed_wall_offset - last_wall_offset) > 1:
+                            last_clock_step = now
+                        last_wall_offset = signed_wall_offset
+                        wall_offset, suspended = clock_offsets(
+                            elapsed,
+                            time.time() - wall0,
+                            time.clock_gettime(time.CLOCK_BOOTTIME) - boot0,
                         )
-                        if drift > 5:
-                            raise RuntimeError(
-                                "clock_discontinuity_invalidates_profile"
-                            )
+                        drift = max(drift, wall_offset)
+                        suspend_delta = max(suspend_delta, suspended)
+                        if suspend_delta > 5:
+                            report["clock_observation"] = {
+                                "wall_offset_seconds": drift,
+                                "suspend_delta_seconds": suspend_delta,
+                            }
+                            raise RuntimeError("guest_suspend_invalidates_profile")
                         if (
                             children["api"].returncode is not None
                             or children["collector"].returncode is not None
@@ -451,6 +478,21 @@ async def run(args) -> None:
                                     docker["sampled_utc"].replace("Z", "+00:00")
                                 ).timestamp()
                             )
+                        if native_anchor is not None and now - last_clock_step > 10:
+                            native_elapsed = (
+                                docker["monotonic_seconds"]
+                                + row["database_sample_age_seconds"]
+                                - native_anchor
+                            )
+                            error = abs(
+                                native_elapsed - (time.monotonic() - native_mono_anchor)
+                            )
+                            native_elapsed_error = max(native_elapsed_error, error)
+                            if error > 5:
+                                report["native_elapsed_error_seconds"] = (
+                                    native_elapsed_error
+                                )
+                                raise RuntimeError("host_guest_elapsed_diverged")
                         row["combined_sampled_mib"] = sum(
                             value["rss_kib"] for value in row["processes"].values()
                         ) / 1024 + mib(docker["MemUsage"].split("/")[0])
@@ -647,6 +689,9 @@ async def run(args) -> None:
                         for identity in identities
                     },
                     max_clock_drift_seconds=drift,
+                    max_guest_suspend_delta_seconds=suspend_delta,
+                    max_host_guest_elapsed_error_seconds=native_elapsed_error,
+                    utc_measurements_qualified=drift <= 5,
                 )
             for child in reversed(list(children.values())):
                 await stop(child)
@@ -704,7 +749,16 @@ async def run(args) -> None:
                 requested_duration_seconds=seconds,
                 expected_readings=count * craft_count,
                 latency_seconds={
-                    key: percentiles(value) for key, value in latency.items()
+                    key: (
+                        percentiles(value)
+                        if key != "envelope_to_commit" or drift <= 5
+                        else {
+                            "count": len(value),
+                            "qualified": False,
+                            "reason": "UTC adjusted during workload; use frame-to-commit monotonic timing",
+                        }
+                    )
+                    for key, value in latency.items()
                 },
                 sender_summaries={
                     identity: summaries[identity] for identity in identities
