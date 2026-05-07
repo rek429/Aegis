@@ -82,6 +82,33 @@ def mib(value: str) -> float:
     raise ValueError("unknown_docker_memory_unit")
 
 
+def sampled_database(path: Path) -> dict:
+    # Read only a bounded tail; tolerate a concurrent partial final append.
+    with path.open("rb") as file:
+        file.seek(0, 2)
+        end = file.tell()
+        if end > 3_000_000:
+            raise RuntimeError("database_sampler_file_bound")
+        file.seek(max(0, end - 8192))
+        lines = file.read(8192).splitlines()
+    for line in reversed(lines):
+        try:
+            value = json.loads(line)
+            age = (
+                time.time()
+                - datetime.fromisoformat(
+                    value["sampled_utc"].replace("Z", "+00:00")
+                ).timestamp()
+            )
+            if not -5 <= age <= 20:
+                raise RuntimeError("stale_database_resource_sample")
+            mib(value["MemUsage"].split("/")[0])
+            return value
+        except (ValueError, KeyError):
+            continue
+    raise RuntimeError("database_resource_sample_unavailable")
+
+
 async def run(args) -> None:
     craft_count, hz, seconds = PROFILES[args.profile]
     count = hz * seconds
@@ -411,10 +438,19 @@ async def run(args) -> None:
                                 key: sum(item.get(key, 0) for item in observations)
                                 for key in ("rss_kib", "cpu_seconds")
                             }
-                        if now >= next_docker:
+                        if args.docker_samples:
+                            docker = sampled_database(args.docker_samples)
+                        elif now >= next_docker:
                             docker = await docker_sample(args.docker)
                             next_docker = now + 10
                         row["database"] = docker
+                        if "sampled_utc" in docker:
+                            row["database_sample_age_seconds"] = (
+                                time.time()
+                                - datetime.fromisoformat(
+                                    docker["sampled_utc"].replace("Z", "+00:00")
+                                ).timestamp()
+                            )
                         row["combined_sampled_mib"] = sum(
                             value["rss_kib"] for value in row["processes"].values()
                         ) / 1024 + mib(docker["MemUsage"].split("/")[0])
@@ -689,6 +725,12 @@ async def run(args) -> None:
                     if label != "replay"
                 },
                 browser_samples=browser_samples,
+                database_sampling_adapter="native_host_file"
+                if args.docker_samples
+                else "docker_subprocess",
+                max_database_sample_age_seconds=max(
+                    row.get("database_sample_age_seconds", 0) for row in resource_rows
+                ),
                 environment={
                     "kernel": platform.release(),
                     "python": sys.version.split()[0],
@@ -766,6 +808,7 @@ def main():
         "--docker", default=shutil.which("docker.exe") or shutil.which("docker")
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--docker-samples", type=Path)
     args = parser.parse_args()
     args.binary = args.binary.resolve(strict=True)
     asyncio.run(run(args))
