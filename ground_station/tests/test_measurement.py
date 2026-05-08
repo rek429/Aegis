@@ -11,7 +11,7 @@ from test_storage import sample
 from aegis_ground.storage import Database, save_timing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from benchmark_system import mib, sampled_database  # noqa: E402
+from benchmark_system import clock_offsets, mib, sampled_database  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -42,6 +42,11 @@ def test_stale_database_sample_cannot_satisfy_memory_acceptance(tmp_path):
     )
     with pytest.raises(RuntimeError, match="stale_database"):
         sampled_database(path)
+
+
+def test_utc_adjustment_is_distinct_from_suspended_execution():
+    assert clock_offsets(200, 208, 200) == (8, 0)
+    assert clock_offsets(200, 230, 230) == (30, 30)
 
 
 def test_save_commit_timings_are_task_local_across_three_spacecraft(isolated_database):
