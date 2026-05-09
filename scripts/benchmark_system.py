@@ -488,11 +488,9 @@ async def run(args) -> None:
                                 native_elapsed - (time.monotonic() - native_mono_anchor)
                             )
                             native_elapsed_error = max(native_elapsed_error, error)
-                            if error > 5:
-                                report["native_elapsed_error_seconds"] = (
-                                    native_elapsed_error
-                                )
-                                raise RuntimeError("host_guest_elapsed_diverged")
+                            # Retain the complete workload evidence even when its
+                            # clock qualification fails. Acceptance still fails
+                            # after cleanup; this does not relax the timing gate.
                         row["combined_sampled_mib"] = sum(
                             value["rss_kib"] for value in row["processes"].values()
                         ) / 1024 + mib(docker["MemUsage"].split("/")[0])
@@ -743,7 +741,8 @@ async def run(args) -> None:
                 applied_roundtrips
             )
             report.update(
-                accepted=True,
+                accepted=native_elapsed_error <= 5,
+                timing_qualified=native_elapsed_error <= 5,
                 hz=hz,
                 spacecraft_count=craft_count,
                 requested_duration_seconds=seconds,
@@ -845,11 +844,15 @@ async def run(args) -> None:
                 "event": "benchmark_complete",
                 "profile": args.profile,
                 "readings": report["expected_readings"],
-                "accepted": True,
+                "accepted": report["accepted"],
             }
         ),
         flush=True,
     )
+    if not report["accepted"]:
+        raise RuntimeError(
+            "host_guest_elapsed_diverged; workload retained but unqualified"
+        )
 
 
 def main():
