@@ -116,6 +116,22 @@ def clock_offsets(
     return abs(wall_elapsed - monotonic_elapsed), abs(boot_elapsed - monotonic_elapsed)
 
 
+def performance_targets(report: dict) -> dict[str, bool]:
+    """Evaluate original limits; clock qualification is also required."""
+    return {
+        "frame_to_commit_p95_below_500ms": report["latency_seconds"]["frame_to_commit"][
+            "p95"
+        ]
+        < 0.5,
+        "submission_to_applied_p95_below_2s": report["browser"]["commands"][
+            "durable_application_seconds"
+        ]["p95"]
+        < 2,
+        "baseline_memory_below_3GB": report["profile"] != "A"
+        or report["peak_combined_sampled_mib"] * 1048576 < 3_000_000_000,
+    }
+
+
 async def run(args) -> None:
     craft_count, hz, seconds = PROFILES[args.profile]
     count = hz * seconds
@@ -800,8 +816,22 @@ async def run(args) -> None:
                 },
                 finished_utc=datetime.now(UTC).isoformat(),
             )
+            report["performance_targets"] = performance_targets(report)
+            report["accepted"] = report["accepted"] and all(
+                report["performance_targets"].values()
+            )
+            (args.output / "latencies.json").write_text(json.dumps(latency))
     except BaseException as exc:
         report["error_type"] = type(exc).__name__
+        report["accepted"] = False
+        # Preserve bounded observations on failed runs without presenting them
+        # as a completed profile or inventing final process counters.
+        report["partial_observations"] = {
+            "saved_event_count": len(latency["frame_to_commit"]),
+            "resource_sample_count": len(resource_rows),
+        }
+        (args.output / "partial-latencies.json").write_text(json.dumps(latency))
+        (args.output / "partial-resources.json").write_text(json.dumps(resource_rows))
         raise
     finally:
         for child in reversed(list(children.values())):
@@ -851,7 +881,7 @@ async def run(args) -> None:
     )
     if not report["accepted"]:
         raise RuntimeError(
-            "host_guest_elapsed_diverged; workload retained but unqualified"
+            "workload retained but acceptance targets or clock qualification failed"
         )
 
 
@@ -860,7 +890,7 @@ def main():
     parser.add_argument("--profile", choices=PROFILES, required=True)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
-    parser.add_argument("--node", default="/tmp/aegis-node/bin/node")
+    parser.add_argument("--node", default="node")
     parser.add_argument(
         "--docker", default=shutil.which("docker.exe") or shutil.which("docker")
     )

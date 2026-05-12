@@ -11,7 +11,12 @@ from test_storage import sample
 from aegis_ground.storage import Database, save_timing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from benchmark_system import clock_offsets, mib, sampled_database  # noqa: E402
+from benchmark_system import (  # noqa: E402
+    clock_offsets,
+    mib,
+    performance_targets,
+    sampled_database,
+)
 
 
 @pytest.mark.parametrize(
@@ -47,6 +52,24 @@ def test_stale_database_sample_cannot_satisfy_memory_acceptance(tmp_path):
 def test_utc_adjustment_is_distinct_from_suspended_execution():
     assert clock_offsets(200, 208, 200) == (8, 0)
     assert clock_offsets(200, 230, 230) == (30, 30)
+
+
+@pytest.mark.parametrize("limit", ["ingestion", "command", "memory"])
+def test_acceptance_does_not_relax_original_strict_limits(limit):
+    report = {
+        "profile": "A",
+        "latency_seconds": {"frame_to_commit": {"p95": 0.01}},
+        "browser": {"commands": {"durable_application_seconds": {"p95": 0.2}}},
+        "peak_combined_sampled_mib": 700,
+    }
+    assert all(performance_targets(report).values())
+    if limit == "ingestion":
+        report["latency_seconds"]["frame_to_commit"]["p95"] = 0.5
+    elif limit == "command":
+        report["browser"]["commands"]["durable_application_seconds"]["p95"] = 2
+    else:
+        report["peak_combined_sampled_mib"] = 3_000_000_000 / 1048576
+    assert not all(performance_targets(report).values())
 
 
 def test_save_commit_timings_are_task_local_across_three_spacecraft(isolated_database):
