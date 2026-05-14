@@ -283,3 +283,19 @@ post-readiness latest queries. Interpret those counters alongside the durable
 telemetry ledger and report this measurement boundary.
 
 Normal API reads now require local HTTPS operator sessions. Follow operator setup before launching the API; the simulator/collector remain independent of browser login.
+
+## Independently provisioned spacecraft
+
+The collector's optional `--spacecraft-credentials /private/path/credentials.json`
+accepts a JSON object mapping each permitted spacecraft ID to its own provisioned
+bearer token. It replaces the default single-identity mapping. The input is limited
+to 16 KiB and 16 identities; duplicate keys, invalid identities and invalid tokens
+are rejected by the shared parser and collector configuration checks. Keep this
+file outside Git and restrict its permissions to the collector's user (for example,
+mode `0600` inside WSL). Provision each simulator with its matching existing
+`AEGIS_SPACECRAFT_TOKEN` environment variable, not a command-line secret.
+
+This provides independent identity admission, not encryption of the spacecraft TCP
+channel. The existing local bearer-authentication limits still apply. The measured
+three-spacecraft workload and secured failure matrix are documented in
+whole-system testing.

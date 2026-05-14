@@ -67,3 +67,5 @@ jobs:
           python scripts/check_dashboard_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/browser-ci
       - name: HTTPS operator security demonstration
         run: python scripts/check_security_pipeline.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/security-browser-ci
+      - name: Secured multi-spacecraft failure matrix
+        run: python scripts/check_failure_matrix.py --binary "$AEGIS_SIMULATOR_BINARY" --env-file outputs/ci-browser.env --output outputs/failures-ci
