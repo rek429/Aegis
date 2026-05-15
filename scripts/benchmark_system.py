@@ -336,6 +336,9 @@ async def run(args) -> None:
                 verify=False,
                 trust_env=False,
                 timeout=5,
+                limits=httpx.Limits(
+                    max_connections=8, max_keepalive_connections=4, keepalive_expiry=2
+                ),
                 headers={"Origin": origin},
             ) as http:
                 async with asyncio.timeout(20):
