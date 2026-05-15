@@ -1,5 +1,11 @@
 # Testing strategy
 
+For executed whole-system datasets, clock qualifications, fault recovery, resource
+analysis and final test counts, see Phase 9 verification.
+Measurement procedure and core coverage describe
+repeatable commands. Timing acceptance remains explicitly conditional on a stable
+WSL clock; passing unit tests do not override that qualification.
+
 Test pure simulation separately from wall-clock scheduling and sockets. Clock tests
 must run instantly without sleeping. Cross-language protocol tests use shared
 valid/invalid fixtures and actual loopback sockets. PostgreSQL tests must run against

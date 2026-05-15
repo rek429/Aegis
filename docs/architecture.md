@@ -95,3 +95,10 @@ resource limits, clocks and gap handling. Session checks precede every live
 snapshot, while ingestion remains independent. Operator command admission rechecks
 session/role and atomically records actor attribution and audit with the existing
 command intent. No broker or additional service was introduced.
+
+Phase 9 observes complete-frame, durable-transaction and command acknowledgment
+boundaries through bounded diagnostics and task-local timing, without a schema or
+simulation-model change. External harnesses own their test databases and process
+lifetimes. Measured results separate data integrity,
+local latency observations and independent clock qualification; generated traces
+and private provisioning material remain outside the tracked application.

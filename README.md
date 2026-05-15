@@ -45,6 +45,10 @@ requirements, [protocol](docs/protocol.md), and
 [testing](docs/testing.md). Development planning is kept separately from the
 application documentation.
 
+Whole-system verification records complete telemetry
+datasets, actual command/failure tests and resource measurements. Independent
+real-time qualification remains blocked by the documented WSL clock discrepancy.
+
 See [simulation models and assumptions](docs/simulation.md) for equations, units,
 configuration options, mode guards and limitations. After building, try:
 
