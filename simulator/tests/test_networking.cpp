@@ -1,4 +1,5 @@
 #include "aegis/networking/client.hpp"
+#include "aegis/networking/pacing_clock.hpp"
 
 #include <array>
 #include <atomic>
@@ -10,6 +11,23 @@
 
 using namespace aegis::networking;
 using namespace std::chrono_literals;
+
+TEST(PacingClock, MatchesUnslewedKernelTime) {
+    timespec before{}, after{};
+    ASSERT_EQ(::clock_gettime(CLOCK_MONOTONIC_RAW, &before), 0);
+    const auto observed = PacingClock::now().time_since_epoch();
+    ASSERT_EQ(::clock_gettime(CLOCK_MONOTONIC_RAW, &after), 0);
+    const auto lower =
+        std::chrono::seconds{before.tv_sec} + std::chrono::nanoseconds{before.tv_nsec};
+    const auto upper = std::chrono::seconds{after.tv_sec} + std::chrono::nanoseconds{after.tv_nsec};
+    EXPECT_GE(observed, lower);
+    EXPECT_LE(observed, upper);
+}
+
+TEST(PacingClock, ConsecutiveReadsNeverGoBackwards) {
+    const auto before = PacingClock::now();
+    EXPECT_GE(PacingClock::now(), before);
+}
 
 namespace {
 struct Pair {

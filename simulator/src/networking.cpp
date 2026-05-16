@@ -1,5 +1,6 @@
 #include "aegis/commands/engine.hpp"
 #include "aegis/networking/client.hpp"
+#include "aegis/networking/pacing_clock.hpp"
 #include "aegis/simulation/spacecraft.hpp"
 #include "aegis/simulation/telemetry.hpp"
 
@@ -145,6 +146,7 @@ struct Queue {
     std::uint64_t queue_high_water{};
     std::uint64_t late_samples_over_10ms{};
     std::int64_t max_sample_lateness_us{};
+    std::int64_t generation_elapsed_us{};
     std::atomic_bool done{false};
     std::atomic_bool failed{false};
     std::exception_ptr error;
@@ -227,15 +229,15 @@ int stream(const Options &options) {
             : nullptr;
     std::jthread producer([&](std::stop_token stop) {
         try {
-            const auto beginning = Clock::now();
+            const auto beginning = PacingClock::now();
             while (!stop.stop_requested() && !interrupted.load()) {
                 const auto next =
                     beginning + std::chrono::microseconds(craft.state().simulation_time_us +
                                                           options.simulation.step_us);
                 // Never hold the queue lock while pacing or calculating physics.
-                while (Clock::now() < next && !stop.stop_requested() && !interrupted.load()) {
+                while (PacingClock::now() < next && !stop.stop_requested() && !interrupted.load()) {
                     std::this_thread::sleep_for(
-                        std::min(next - Clock::now(), Clock::duration(10ms)));
+                        std::min(next - PacingClock::now(), PacingClock::duration(10ms)));
                 }
                 if (stop.stop_requested() || interrupted.load()) {
                     break;
@@ -259,9 +261,9 @@ int stream(const Options &options) {
                 }
                 if (sample) {
                     std::lock_guard lock(queue.mutex);
-                    const auto lateness =
-                        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - next)
-                            .count();
+                    const auto lateness = std::chrono::duration_cast<std::chrono::microseconds>(
+                                              PacingClock::now() - next)
+                                              .count();
                     queue.max_sample_lateness_us = std::max(queue.max_sample_lateness_us, lateness);
                     if (lateness > 10'000) {
                         ++queue.late_samples_over_10ms;
@@ -279,6 +281,9 @@ int stream(const Options &options) {
                     break;
                 }
             }
+            queue.generation_elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                              PacingClock::now() - beginning)
+                                              .count();
         } catch (...) {
             std::lock_guard lock(queue.mutex);
             queue.error = std::current_exception();
@@ -472,6 +477,8 @@ int stream(const Options &options) {
                 {"queue_high_water", queue.queue_high_water},
                 {"late_samples_over_10ms", queue.late_samples_over_10ms},
                 {"max_sample_lateness_us", queue.max_sample_lateness_us},
+                {"pacing_clock", "CLOCK_MONOTONIC_RAW"},
+                {"generation_elapsed_us", queue.generation_elapsed_us},
                 {"reconnects", reconnects},
                 {"heartbeats_sent", heartbeats}});
     return completed || interrupted.load() ? 0 : 2;
