@@ -26,6 +26,7 @@ from aegis_ground.protocol import (
     write_frame,
 )
 from aegis_ground.storage import save_timing
+from aegis_ground.timing import CLOCK_NAME, elapsed_time
 
 
 class Sink(TypingProtocol):
@@ -291,6 +292,8 @@ class Collector:
                                     spacecraft_id=identity,
                                     command_id=attempt["payload"]["command_id"],
                                     monotonic_seconds=asyncio.get_running_loop().time(),
+                                    raw_monotonic_seconds=elapsed_time(),
+                                    measurement_clock=CLOCK_NAME,
                                 )
                             else:
                                 continue
@@ -403,7 +406,8 @@ class Collector:
             while True:
                 incoming_telemetry = False
                 raw = await read_frame(reader, last_valid + self.timeout)
-                frame_received = loop.time()
+                frame_received_adjusted = loop.time()
+                frame_received = elapsed_time()
                 message = self.protocol.decode(raw)
                 incoming_telemetry = message["message_type"] == "telemetry"
                 if incoming_telemetry:
@@ -430,7 +434,9 @@ class Collector:
                         spacecraft_id=identity,
                         command_id=message["payload"]["command_id"],
                         status=message["payload"]["status"],
-                        monotonic_seconds=frame_received,
+                        monotonic_seconds=frame_received_adjusted,
+                        raw_monotonic_seconds=frame_received,
+                        measurement_clock=CLOCK_NAME,
                     )
                     assert self.command_store is not None
                     try:
@@ -472,7 +478,8 @@ class Collector:
                     battery_percent=message["payload"]["battery_percent"],
                     temperature_c=message["payload"]["temperature_c"],
                     receipt_to_sink_seconds=loop.time() - receipt,
-                    frame_to_commit_seconds=loop.time() - frame_received,
+                    frame_to_commit_seconds=elapsed_time() - frame_received,
+                    measurement_clock=CLOCK_NAME,
                     envelope_to_commit_seconds=time.time()
                     - datetime.fromisoformat(
                         message["sent_at"].replace("Z", "+00:00")

@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-import time
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -39,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from aegis_ground.health_rules import HealthConfig
 from aegis_ground.protocol import Checkpoint, Message, ProtocolError, canonical_digest
+from aegis_ground.timing import elapsed_time
 
 metadata = MetaData()
 T = TypeVar("T")
@@ -442,11 +442,11 @@ class Database:
     @asynccontextmanager
     async def _measured_save_transaction(self) -> AsyncIterator[Any]:
         save_timing.set(None)
-        entered = time.monotonic()
+        entered = elapsed_time()
         async with self.engine.begin() as connection:
-            transaction_started = time.monotonic()
+            transaction_started = elapsed_time()
             yield connection
-        committed = time.monotonic()
+        committed = elapsed_time()
         save_timing.set(
             {
                 "checkout_seconds": transaction_started - entered,
