@@ -9,7 +9,13 @@ for await (const part of process.stdin) {
     if (input.length > 4096) throw new Error('Input bound')
 }
 const config = JSON.parse(input)
-const browser = await chromium.launch({ headless: true })
+const browser = config.browser_endpoint
+    ? await chromium.connect(config.browser_endpoint)
+    : await chromium.launch({ headless: true })
+let driverDisconnected = false
+browser.on('disconnected', () => {
+    driverDisconnected = true
+})
 const page = await browser.newPage({
     ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 1050 },
@@ -56,6 +62,7 @@ try {
     await page.getByRole('button', { name: /Commands/ }).click()
     let index = 0
     while (performance.now() - start < (config.seconds + 3) * 1000) {
+        if (driverDisconnected) throw new Error('Browser driver disconnected')
         if (performance.now() - measuredAt >= 10000) {
             const values = await cdp.send('Performance.getMetrics')
             const data = Object.fromEntries(
@@ -68,6 +75,11 @@ try {
                     js_heap_bytes: data.JSHeapUsedSize,
                     dom_nodes: data.Nodes,
                     task_seconds: data.TaskDuration,
+                    driver_platform: process.platform,
+                    driver_rss_kib: process.memoryUsage().rss / 1024,
+                    driver_cpu_seconds:
+                        (process.cpuUsage().user + process.cpuUsage().system) /
+                        1000000,
                 }),
             )
             measuredAt = performance.now()
@@ -175,6 +187,12 @@ try {
         JSON.stringify(
             {
                 accepted: true,
+                timing: {
+                    platform: process.platform,
+                    source: 'performance.now',
+                    native_host: process.platform === 'win32',
+                    elapsed_seconds: (performance.now() - start) / 1000,
+                },
                 commands: {
                     count: index,
                     api_seconds: stats(samples.api),

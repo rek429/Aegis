@@ -8,7 +8,9 @@ for await (const chunk of process.stdin) {
     if (input.length > 4096) throw new Error('Input bound')
 }
 const credentials = JSON.parse(input)
-const browser = await chromium.launch({ headless: true })
+const browser = credentials.browser_endpoint
+    ? await chromium.connect(credentials.browser_endpoint)
+    : await chromium.launch({ headless: true })
 const page = await browser.newPage({
     ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 1050 },
@@ -74,6 +76,11 @@ try {
         JSON.stringify(
             {
                 accepted: true,
+                timing: {
+                    platform: process.platform,
+                    source: 'performance.now',
+                    native_host: process.platform === 'win32',
+                },
                 websocket_fresh_recovery_seconds: recovery,
                 expired_session_ui_seconds:
                     (performance.now() - expireAt) / 1000,
