@@ -8,7 +8,6 @@ import secrets
 import subprocess
 import sys
 import tempfile
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +20,7 @@ from aegis_ground.protocol import Protocol, frame, read_frame
 from aegis_ground.runtime import environment
 from aegis_ground.security import SecurityStore
 from aegis_ground.security_schema import sessions
+from aegis_ground.timing import CLOCK_NAME, elapsed_time
 from aegis_ground.storage import (
     Database,
     alerts,
@@ -31,9 +31,10 @@ from aegis_ground.storage import (
 )
 from check_pipeline import ROOT, free_port, stop
 from check_recovery_pipeline import DatabaseProxy
+from browser_bridge import start_server, worker_command
 
 
-async def run(binary, env_file, output, node):
+async def run(binary, env_file, output, node, host_node=None):
     if output.exists():
         raise ValueError("output_already_exists")
     output.mkdir(parents=True)
@@ -62,7 +63,8 @@ async def run(binary, env_file, output, node):
     ready, browser_expire = asyncio.Event(), asyncio.Event()
     sim_starts = {}
     created = False
-    started = time.monotonic()
+    browser_server = None
+    started = elapsed_time()
     report = {
         "accepted": False,
         "revision": subprocess.check_output(
@@ -154,7 +156,7 @@ async def run(binary, env_file, output, node):
                 )
                 children.append(child)
                 if identity:
-                    sim_starts[identity] = time.monotonic()
+                    sim_starts[identity] = elapsed_time()
 
                 async def drain(stream, priority=False):
                     async for line in stream:
@@ -231,7 +233,7 @@ async def run(binary, env_file, output, node):
                 )
                 for identity in identities
             }
-            scenario_started = time.monotonic()
+            scenario_started = elapsed_time()
 
             async def wait_for(predicate, timeout=15):
                 async with asyncio.timeout(timeout):
@@ -250,7 +252,7 @@ async def run(binary, env_file, output, node):
                         and row["simulation_time_us"]
                         >= max(
                             moment - sim_starts[identity],
-                            time.monotonic() - sim_starts[identity] - 0.75,
+                            elapsed_time() - sim_starts[identity] - 0.75,
                         )
                         * 1_000_000
                         for identity, row in zip(identities, rows, strict=True)
@@ -314,7 +316,7 @@ async def run(binary, env_file, output, node):
                     )
 
                 await wait_for(lambda: simulation_at(5_200_000))
-                tick = time.monotonic()
+                tick = elapsed_time()
                 _, delayed = await submit()
 
                 async def command_state(identity, status):
@@ -333,14 +335,14 @@ async def run(binary, env_file, output, node):
                     return dict(row) if row["status"] == status else None
 
                 await wait_for(lambda: command_state(delayed["command_id"], "applied"))
-                measurements["delayed_ack_applied_seconds"] = time.monotonic() - tick
+                measurements["delayed_ack_applied_seconds"] = elapsed_time() - tick
                 await wait_for(lambda: simulation_at(8_500_000))
-                tick = time.monotonic()
+                tick = elapsed_time()
                 lost_payload, lost = await submit(3)
                 unknown = await wait_for(
                     lambda: command_state(lost["command_id"], "unknown"), 10
                 )
-                measurements["lost_ack_unknown_seconds"] = time.monotonic() - tick
+                measurements["lost_ack_unknown_seconds"] = elapsed_time() - tick
 
                 async def faults_recovered():
                     async with database.engine.connect() as connection:
@@ -363,14 +365,14 @@ async def run(binary, env_file, output, node):
 
                 recovered = await wait_for(faults_recovered, 40)
                 measurements["all_three_thermal_recoveries_observed_seconds"] = (
-                    time.monotonic() - scenario_started
+                    elapsed_time() - scenario_started
                 )
                 await wait_for(lambda: simulation_at(40_000_000), 15)
                 original_boots = {
                     identity: str((await database.latest(identity))["boot_id"])
                     for identity in identities
                 }
-                interruption = time.monotonic()
+                interruption = elapsed_time()
                 transport.disconnect()
 
                 async def disconnected():
@@ -380,32 +382,28 @@ async def run(binary, env_file, output, node):
                     )
 
                 await wait_for(disconnected, 7)
-                detected = time.monotonic()
+                detected = elapsed_time()
                 await asyncio.sleep(1)
-                restored = time.monotonic()
-                tick = time.monotonic()
+                restored = elapsed_time()
+                tick = elapsed_time()
                 transport.enabled = True
                 await wait_for(lambda: fresh_after(restored))
-                measurements["tcp_restore_to_all_fresh_seconds"] = (
-                    time.monotonic() - tick
-                )
+                measurements["tcp_restore_to_all_fresh_seconds"] = elapsed_time() - tick
                 measurements["tcp_detected_to_all_fresh_seconds"] = (
-                    time.monotonic() - detected
+                    elapsed_time() - detected
                 )
                 measurements["tcp_injection_to_detection_seconds"] = (
                     detected - interruption
                 )
-                tick = time.monotonic()
-                crashed_at = time.monotonic()
+                tick = elapsed_time()
+                crashed_at = elapsed_time()
                 collector.kill()
                 await collector.wait()
                 ready.clear()
                 collector = await spawn("collector-restarted", *collector_args)
                 await asyncio.wait_for(ready.wait(), 15)
                 await wait_for(lambda: fresh_after(crashed_at))
-                measurements["collector_crash_to_fresh_seconds"] = (
-                    time.monotonic() - tick
-                )
+                measurements["collector_crash_to_fresh_seconds"] = elapsed_time() - tick
                 current_boots = [
                     str((await database.latest(identity))["boot_id"])
                     for identity in identities
@@ -415,34 +413,32 @@ async def run(binary, env_file, output, node):
                     for identity, boot in zip(identities, current_boots, strict=True)
                 ):
                     raise RuntimeError("collector_restart_changed_boot")
-                tick = time.monotonic()
+                tick = elapsed_time()
                 await stop(api)
                 api = await spawn("api-restarted", *api_args)
                 await wait_for(api_ready)
                 if (await http.get("/api/v1/auth/session")).status_code != 200:
                     raise RuntimeError("session_lost_on_api_restart")
-                measurements["api_restart_with_session_seconds"] = (
-                    time.monotonic() - tick
-                )
+                measurements["api_restart_with_session_seconds"] = elapsed_time() - tick
                 sql_proxy.disconnect()
-                outage = time.monotonic()
+                outage = elapsed_time()
                 unavailable = await http.get("/api/v1/spacecraft")
                 assert (
                     unavailable.status_code == 503
                     and "password" not in unavailable.text.lower()
                 )
                 assert (await http.get("/api/v1/health/live")).status_code == 200
-                await asyncio.sleep(max(0, 18 - (time.monotonic() - outage)))
-                restored = time.monotonic()
-                tick = time.monotonic()
+                await asyncio.sleep(max(0, 18 - (elapsed_time() - outage)))
+                restored = elapsed_time()
+                tick = elapsed_time()
                 sql_proxy.enabled = True
                 await wait_for(lambda: fresh_after(restored), 15)
                 measurements["database_outage_seconds"] = tick - outage
                 measurements["database_restore_to_all_fresh_seconds"] = (
-                    time.monotonic() - tick
+                    elapsed_time() - tick
                 )
                 await stop(senders[identities[0]])
-                tick = time.monotonic()
+                tick = elapsed_time()
                 config = local / "restarted.conf"
                 config.write_text(
                     f"spacecraft_id={identities[0]}\nstep_us=100000\ntelemetry_hz=5\n"
@@ -471,7 +467,7 @@ async def run(binary, env_file, output, node):
 
                 await wait_for(new_boot)
                 measurements["simulator_restart_to_new_boot_seconds"] = (
-                    time.monotonic() - tick
+                    elapsed_time() - tick
                 )
                 _, old = await submit(value=lost_payload)
                 if (
@@ -513,16 +509,29 @@ async def run(binary, env_file, output, node):
                         )
                         == 0
                     )
+                if host_node:
+                    browser_server = await start_server(node, 60)
                 browser = await spawn(
                     "browser",
-                    node,
-                    str(ROOT / "dashboard/browser/failures.mjs"),
-                    origin,
-                    str(output.resolve()),
+                    *worker_command(
+                        node,
+                        host_node,
+                        ROOT / "dashboard/browser/failures.mjs",
+                        origin,
+                        output,
+                    ),
                     browser=True,
                 )
                 browser.stdin.write(
-                    json.dumps({"username": "operator", "password": password}).encode()
+                    json.dumps(
+                        {
+                            "username": "operator",
+                            "password": password,
+                            "browser_endpoint": browser_server.endpoint
+                            if browser_server
+                            else None,
+                        }
+                    ).encode()
                 )
                 await browser.stdin.drain()
                 browser.stdin.close()
@@ -596,8 +605,13 @@ async def run(binary, env_file, output, node):
                 )
                 if browser_report["websocket_fresh_recovery_seconds"] >= 10:
                     raise RuntimeError("websocket_recovery_target_exceeded")
+                if host_node and not browser_report.get("timing", {}).get(
+                    "native_host"
+                ):
+                    raise RuntimeError("native_browser_clock_required")
                 report.update(
                     accepted=True,
+                    measurement_clock=CLOCK_NAME,
                     measurements=measurements,
                     ledger=ledger,
                     sender_summaries=sender_summaries,
@@ -624,7 +638,7 @@ async def run(binary, env_file, output, node):
                     ],
                     browser=browser_report,
                     crashed_collector_summary="unobservable after SIGKILL; durable ledger and simulator summaries used",
-                    elapsed_seconds=time.monotonic() - started,
+                    elapsed_seconds=elapsed_time() - started,
                 )
     except BaseException as exc:
         report.update(
@@ -634,6 +648,8 @@ async def run(binary, env_file, output, node):
         )
         raise
     finally:
+        if browser_server is not None:
+            await browser_server.close()
         for child in reversed(children):
             await stop(child)
         await asyncio.gather(*readers, return_exceptions=True)
@@ -645,6 +661,7 @@ async def run(binary, env_file, output, node):
             password,
             capability,
             *tokens.values(),
+            browser_server.endpoint if browser_server else "unused-no-browser-server",
             target.render_as_string(hide_password=False),
         ):
             safe = safe.replace(value, "[redacted]")
@@ -677,9 +694,16 @@ def main():
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--node", default="node")
+    parser.add_argument("--host-node")
     args = parser.parse_args()
     asyncio.run(
-        run(args.binary.resolve(strict=True), args.env_file, args.output, args.node)
+        run(
+            args.binary.resolve(strict=True),
+            args.env_file,
+            args.output,
+            args.node,
+            args.host_node,
+        )
     )
 
 

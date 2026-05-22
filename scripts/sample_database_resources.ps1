@@ -47,6 +47,7 @@ public static class AegisBenchmarkPower {
             $entry = [ordered]@{
                 sampled_utc = [DateTime]::UtcNow.ToString('o')
                 monotonic_seconds = $clock.Elapsed.TotalSeconds
+                host_tick_seconds = [Environment]::TickCount64 / 1000.0
                 keep_awake_requested = $awake
                 MemUsage = $value.MemUsage
                 CPUPerc = $value.CPUPerc

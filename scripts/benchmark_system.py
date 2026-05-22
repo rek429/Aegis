@@ -21,6 +21,7 @@ from sqlalchemy import create_engine, func, select, text
 
 from aegis_ground.runtime import environment
 from aegis_ground.security import SecurityStore
+from aegis_ground.timing import CLOCK_NAME, elapsed_time
 from aegis_ground.storage import (
     Database,
     command_attempts,
@@ -31,8 +32,16 @@ from aegis_ground.storage import (
 )
 from check_pipeline import ROOT, free_port, stop
 from check_sustained_pipeline import percentiles, resources
+from browser_bridge import BrowserServer, start_server, worker_command
+from clock_qualification import HostClockLink, short_qualification
 
-PROFILES = {"A": (1, 1, 600), "B": (1, 10, 1800), "C": (3, 5, 600), "smoke": (3, 5, 12)}
+PROFILES = {
+    "A": (1, 1, 600),
+    "B": (1, 10, 1800),
+    "C": (3, 5, 600),
+    "smoke": (3, 5, 12),
+    "qualification": (1, 10, 60),
+}
 
 
 def process_tree(root: int) -> list[int]:
@@ -134,6 +143,15 @@ def performance_targets(report: dict) -> dict[str, bool]:
 
 async def run(args) -> None:
     craft_count, hz, seconds = PROFILES[args.profile]
+    qualification = (
+        short_qualification(args.clock_qualification)
+        if args.clock_qualification
+        else None
+    )
+    if args.profile in {"A", "B", "C"} and (
+        qualification is None or qualification["kernel_boot_id"] is None
+    ):
+        raise ValueError("short_clock_qualification_required_before_long_run")
     count = hz * seconds
     if args.output.exists():
         raise ValueError("output_already_exists")
@@ -191,6 +209,7 @@ async def run(args) -> None:
         "started_utc": started_utc,
     }
     sender_finished = {}
+    browser_server: BrowserServer | None = None
     try:
         with admin.connect() as connection:
             connection.connection.driver_connection.execute(
@@ -278,6 +297,10 @@ async def run(args) -> None:
                         if kind == "collector_ready":
                             ready.set()
                         if kind == "telemetry_received":
+                            if event.get("measurement_clock") != CLOCK_NAME:
+                                raise RuntimeError(
+                                    "collector_measurement_clock_mismatch"
+                                )
                             if len(latency["frame_to_commit"]) >= count * craft_count:
                                 raise RuntimeError("unbounded_telemetry_events")
                             latency["frame_to_commit"].append(
@@ -293,8 +316,10 @@ async def run(args) -> None:
                         elif kind in {"collector_stopped", "stream_complete"}:
                             summaries[label] = event
                             if kind == "stream_complete":
-                                sender_finished[label] = time.monotonic()
+                                sender_finished[label] = elapsed_time()
                         elif kind in {"command_wire_written", "command_wire_ack"}:
+                            if event.get("measurement_clock") != CLOCK_NAME:
+                                raise RuntimeError("command_measurement_clock_mismatch")
                             if len(wire) >= 1000:
                                 raise RuntimeError("command_measurement_bound")
                             wire.append(event)
@@ -377,10 +402,13 @@ async def run(args) -> None:
                         f"spacecraft_id={identity}\nstep_us=100000\ntelemetry_hz={hz}\nseed=42\n"
                     )
                     configs[identity] = config
-                t0, wall0, boot0 = (
-                    time.monotonic(),
+                if args.host_node:
+                    browser_server = await start_server(args.node, seconds + 60)
+                t0, wall0, boot0, adjusted0 = (
+                    elapsed_time(),
                     time.time(),
                     time.clock_gettime(time.CLOCK_BOOTTIME),
+                    time.monotonic(),
                 )
                 for identity in identities:
                     senders[identity] = await spawn(
@@ -398,10 +426,13 @@ async def run(args) -> None:
                     )
                 browser = await spawn(
                     "browser",
-                    args.node,
-                    str(ROOT / "dashboard/browser/benchmark.mjs"),
-                    origin,
-                    str(args.output.resolve()),
+                    *worker_command(
+                        args.node,
+                        args.host_node,
+                        ROOT / "dashboard/browser/benchmark.mjs",
+                        origin,
+                        args.output,
+                    ),
                     browser=True,
                 )
                 browser.stdin.write(
@@ -410,8 +441,13 @@ async def run(args) -> None:
                             "username": "operator",
                             "password": password,
                             "seconds": seconds,
-                            "commands": 3 if args.profile == "smoke" else 100,
+                            "commands": {"smoke": 3, "qualification": 10}.get(
+                                args.profile, 100
+                            ),
                             "identities": identities,
+                            "browser_endpoint": browser_server.endpoint
+                            if browser_server
+                            else None,
                         }
                     ).encode()
                 )
@@ -419,40 +455,29 @@ async def run(args) -> None:
                 browser.stdin.close()
                 next_docker, next_progress = t0, t0 + 30
                 docker = None
-                native_anchor = None
-                native_mono_anchor = time.monotonic()
-                if args.docker_samples:
-                    anchor = sampled_database(args.docker_samples)
-                    if "monotonic_seconds" in anchor:
-                        age = (
-                            time.time()
-                            - datetime.fromisoformat(
-                                anchor["sampled_utc"].replace("Z", "+00:00")
-                            ).timestamp()
-                        )
-                        native_anchor = anchor["monotonic_seconds"] + age
-                        native_mono_anchor = time.monotonic()
+                raw_link, adjusted_link = HostClockLink(), HostClockLink()
                 native_elapsed_error = 0.0
-                last_wall_offset, last_clock_step = 0.0, -1000.0
                 drift = 0.0
+                raw_utc_drift = 0.0
                 suspend_delta = 0.0
                 async with asyncio.timeout(seconds + 45):
                     while (
                         any(child.returncode is None for child in senders.values())
                         or browser.returncode is None
                     ):
-                        now = time.monotonic()
+                        now = elapsed_time()
                         elapsed = now - t0
-                        signed_wall_offset = time.time() - wall0 - elapsed
-                        if abs(signed_wall_offset - last_wall_offset) > 1:
-                            last_clock_step = now
-                        last_wall_offset = signed_wall_offset
+                        if elapsed > seconds + 45:
+                            raise RuntimeError("raw_workload_deadline_exceeded")
                         wall_offset, suspended = clock_offsets(
-                            elapsed,
+                            time.monotonic() - adjusted0,
                             time.time() - wall0,
                             time.clock_gettime(time.CLOCK_BOOTTIME) - boot0,
                         )
                         drift = max(drift, wall_offset)
+                        raw_utc_drift = max(
+                            raw_utc_drift, abs(time.time() - wall0 - elapsed)
+                        )
                         suspend_delta = max(suspend_delta, suspended)
                         if suspend_delta > 5:
                             report["clock_observation"] = {
@@ -465,6 +490,11 @@ async def run(args) -> None:
                             or children["collector"].returncode is not None
                         ):
                             raise RuntimeError("application_process_exited")
+                        if (
+                            browser_server is not None
+                            and browser_server.process.returncode is not None
+                        ):
+                            raise RuntimeError("browser_server_exited")
                         if any(
                             child.returncode not in (None, 0)
                             for child in senders.values()
@@ -475,7 +505,11 @@ async def run(args) -> None:
                             observations = [
                                 resources(pid)
                                 for pid in (
-                                    process_tree(child.pid)
+                                    process_tree(
+                                        browser_server.process.pid
+                                        if browser_server
+                                        else child.pid
+                                    )
                                     if label == "browser"
                                     else [child.pid]
                                 )
@@ -484,8 +518,39 @@ async def run(args) -> None:
                                 key: sum(item.get(key, 0) for item in observations)
                                 for key in ("rss_kib", "cpu_seconds")
                             }
+                            if (
+                                label == "browser"
+                                and args.host_node
+                                and browser_samples
+                            ):
+                                sample = browser_samples[-1]
+                                row["processes"][label]["rss_kib"] += sample.get(
+                                    "driver_rss_kib", 0
+                                )
+                                row["processes"][label]["cpu_seconds"] += sample.get(
+                                    "driver_cpu_seconds", 0
+                                )
                         if args.docker_samples:
+                            poll_raw, poll_adjusted = elapsed_time(), time.monotonic()
                             docker = sampled_database(args.docker_samples)
+                            if (
+                                qualification
+                                and docker.get("host_tick_seconds", -1)
+                                < qualification["last_host_tick"]
+                            ):
+                                raise RuntimeError("host_reboot_since_qualification")
+                            if "monotonic_seconds" in docker:
+                                raw_link.observe(
+                                    docker["monotonic_seconds"],
+                                    poll_raw,
+                                    elapsed_time(),
+                                )
+                                adjusted_link.observe(
+                                    docker["monotonic_seconds"],
+                                    poll_adjusted,
+                                    time.monotonic(),
+                                )
+                                native_elapsed_error = raw_link.max_error_seconds
                         elif now >= next_docker:
                             docker = await docker_sample(args.docker)
                             next_docker = now + 10
@@ -497,32 +562,19 @@ async def run(args) -> None:
                                     docker["sampled_utc"].replace("Z", "+00:00")
                                 ).timestamp()
                             )
-                        if native_anchor is not None and now - last_clock_step > 10:
-                            native_elapsed = (
-                                docker["monotonic_seconds"]
-                                + row["database_sample_age_seconds"]
-                                - native_anchor
-                            )
-                            error = abs(
-                                native_elapsed - (time.monotonic() - native_mono_anchor)
-                            )
-                            native_elapsed_error = max(native_elapsed_error, error)
-                            # Retain the complete workload evidence even when its
-                            # clock qualification fails. Acceptance still fails
-                            # after cleanup; this does not relax the timing gate.
                         row["combined_sampled_mib"] = sum(
                             value["rss_kib"] for value in row["processes"].values()
                         ) / 1024 + mib(docker["MemUsage"].split("/")[0])
                         resource_rows.append(row)
                         if len(resource_rows) > seconds + 60:
                             raise RuntimeError("resource_sample_bound")
-                        tick = time.monotonic()
+                        tick = elapsed_time()
                         latest = await get(
                             f"/api/v1/spacecraft/{identities[0]}/latest",
                             allow_missing=True,
                         )
                         if latest.status_code == 200:
-                            latency["https_latest"].append(time.monotonic() - tick)
+                            latency["https_latest"].append(elapsed_time() - tick)
                         if now >= next_progress:
                             print(
                                 json.dumps(
@@ -537,7 +589,7 @@ async def run(args) -> None:
                             )
                             next_progress = now + 30
                         await asyncio.sleep(1)
-                elapsed = time.monotonic() - t0
+                elapsed = elapsed_time() - t0
                 if browser.returncode or any(
                     child.returncode for child in senders.values()
                 ):
@@ -708,7 +760,12 @@ async def run(args) -> None:
                     max_clock_drift_seconds=drift,
                     max_guest_suspend_delta_seconds=suspend_delta,
                     max_host_guest_elapsed_error_seconds=native_elapsed_error,
-                    utc_measurements_qualified=drift <= 5,
+                    utc_measurements_qualified=raw_utc_drift <= 0.01,
+                    raw_utc_drift_seconds=raw_utc_drift,
+                    measurement_clock=CLOCK_NAME,
+                    short_clock_qualification=qualification,
+                    host_clock_link=vars(raw_link),
+                    adjusted_clock_host_link=vars(adjusted_link),
                 )
             for child in reversed(list(children.values())):
                 await stop(child)
@@ -718,6 +775,12 @@ async def run(args) -> None:
                 summaries[identity]["generated"] != count
                 or summaries[identity]["frames_sent"] != count
                 or summaries[identity]["dropped_telemetry"] != 0
+                or summaries[identity].get("pacing_clock") != CLOCK_NAME
+                or abs(
+                    summaries[identity].get("generation_elapsed_us", 0) / 1_000_000
+                    - seconds
+                )
+                > 0.25
                 for identity in identities
             ):
                 raise RuntimeError("sender_ledger_failure")
@@ -741,12 +804,12 @@ async def run(args) -> None:
             (args.output / "resources.json").write_text(json.dumps(resource_rows))
             (args.output / "wire-command-timing.json").write_text(json.dumps(wire))
             writes = {
-                event["command_id"]: event["monotonic_seconds"]
+                event["command_id"]: event["raw_monotonic_seconds"]
                 for event in reversed(wire)
                 if event["event"] == "command_wire_written"
             }
             applied_roundtrips = [
-                event["monotonic_seconds"] - writes[event["command_id"]]
+                event["raw_monotonic_seconds"] - writes[event["command_id"]]
                 for event in wire
                 if event["event"] == "command_wire_ack"
                 and event["status"] == "applied"
@@ -759,9 +822,17 @@ async def run(args) -> None:
             report["command_wire_write_to_applied_ack_seconds"] = percentiles(
                 applied_roundtrips
             )
+            browser_timing = report["browser"].get("timing", {})
+            browser_clock_qualified = (
+                browser_timing.get("native_host", False)
+                if args.host_node
+                else adjusted_link.qualified
+            )
+            timing_qualified = raw_link.qualified and browser_clock_qualified
             report.update(
-                accepted=native_elapsed_error <= 5,
-                timing_qualified=native_elapsed_error <= 5,
+                accepted=timing_qualified or args.profile == "smoke",
+                timing_qualified=timing_qualified,
+                browser_clock_qualified=browser_clock_qualified,
                 hz=hz,
                 spacecraft_count=craft_count,
                 requested_duration_seconds=seconds,
@@ -769,7 +840,7 @@ async def run(args) -> None:
                 latency_seconds={
                     key: (
                         percentiles(value)
-                        if key != "envelope_to_commit" or drift <= 5
+                        if key != "envelope_to_commit" or raw_utc_drift <= 0.01
                         else {
                             "count": len(value),
                             "qualified": False,
@@ -837,6 +908,8 @@ async def run(args) -> None:
         (args.output / "partial-resources.json").write_text(json.dumps(resource_rows))
         raise
     finally:
+        if browser_server is not None:
+            await browser_server.close()
         for child in reversed(list(children.values())):
             await stop(child)
         await asyncio.gather(*drains, return_exceptions=True)
@@ -847,6 +920,7 @@ async def run(args) -> None:
             capability,
             *tokens.values(),
             target.render_as_string(hide_password=False),
+            browser_server.endpoint if browser_server else "unused-no-browser-server",
         ):
             redacted = redacted.replace(value, "[redacted]")
         (args.output / "diagnostics.json").write_text(redacted)
@@ -858,6 +932,8 @@ async def run(args) -> None:
                     )
             report["cleanup_complete"] = all(
                 child.returncode is not None for child in children.values()
+            ) and (
+                browser_server is None or browser_server.process.returncode is not None
             )
             if not report["cleanup_complete"]:
                 raise RuntimeError("orphaned_benchmark_process")
@@ -894,6 +970,11 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--node", default="node")
+    parser.add_argument(
+        "--host-node",
+        help="Native Windows Node executable exposed through WSL interoperability",
+    )
+    parser.add_argument("--clock-qualification", type=Path)
     parser.add_argument(
         "--docker", default=shutil.which("docker.exe") or shutil.which("docker")
     )
