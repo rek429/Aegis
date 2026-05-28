@@ -307,7 +307,7 @@ async def run(args):
                             != payload["telemetry_sequence"]
                         ):
                             raise RuntimeError("websocket_dataset_changed")
-                    await mark(0, True)
+                    await mark(0, args.collect_baseline)
 
                     async def consume(index, socket):
                         for _ in range(args.websocket_snapshots):
@@ -372,6 +372,11 @@ def main():
     parser.add_argument("--cert", type=Path)
     parser.add_argument("--key", type=Path)
     parser.add_argument("--trace", action="store_true")
+    parser.add_argument(
+        "--collect-baseline",
+        action="store_true",
+        help="Explicit comparison only; default preserves production GC startup state",
+    )
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--requests", type=int, default=5000)
