@@ -47,7 +47,9 @@ application documentation.
 
 Whole-system verification records complete telemetry
 datasets, actual command/failure tests and resource measurements. Independent
-real-time qualification remains blocked by the documented WSL clock discrepancy.
+real-time B/C and recovery qualification subsequently passed using isolated clocks.
+The follow-up report records the results and remaining
+API memory verification.
 
 See [simulation models and assumptions](docs/simulation.md) for equations, units,
 configuration options, mode guards and limitations. After building, try:
