@@ -48,8 +48,8 @@ application documentation.
 Whole-system verification records complete telemetry
 datasets, actual command/failure tests and resource measurements. Independent
 real-time B/C and recovery qualification subsequently passed using isolated clocks.
-The follow-up report records the results and remaining
-API memory verification.
+The follow-up report records the passed local acceptance
+checks, completed API memory investigation and limitations.
 
 See [simulation models and assumptions](docs/simulation.md) for equations, units,
 configuration options, mode guards and limitations. After building, try:
