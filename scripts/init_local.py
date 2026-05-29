@@ -8,13 +8,16 @@ from pathlib import Path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, default=Path(".env"))
+    parser.add_argument("--postgres-port", type=int, default=55440)
     args = parser.parse_args()
+    if not 1024 <= args.postgres_port <= 65535:
+        parser.error("postgres_port_must_be_between_1024_and_65535")
     password = secrets.token_hex(32)
     token = secrets.token_hex(32)
     lines = [
         f"AEGIS_POSTGRES_PASSWORD={password}",
-        "AEGIS_POSTGRES_PORT=55440",
-        f"AEGIS_DATABASE_URL=postgresql+psycopg://aegis:{password}@127.0.0.1:55440/aegis",
+        f"AEGIS_POSTGRES_PORT={args.postgres_port}",
+        f"AEGIS_DATABASE_URL=postgresql+psycopg://aegis:{password}@127.0.0.1:{args.postgres_port}/aegis",
         "AEGIS_BIND_HOST=127.0.0.1",
         "AEGIS_API_PORT=8100",
         "AEGIS_TELEMETRY_PORT=9100",
