@@ -299,9 +299,7 @@ def main() -> None:
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--output", type=Path, default=Path("outputs/phase8-browser"))
-    parser.add_argument(
-        "--node", default=shutil.which("node") or "/tmp/aegis-node/bin/node"
-    )
+    parser.add_argument("--node", default=shutil.which("node") or "node")
     args = parser.parse_args()
     asyncio.run(
         run(args.binary.resolve(strict=True), args.env_file, args.output, args.node)

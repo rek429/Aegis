@@ -1,7 +1,7 @@
 param(
  [Parameter(Mandatory=$true)][string]$OutputPath,
  [string]$Distribution='Ubuntu',
- [string]$PythonPath='/tmp/aegis-python-check/bin/python',
+ [string]$PythonPath='python3',
  [ValidateRange(60,120)][int]$IntervalSeconds=60
 )
 $ErrorActionPreference='Stop'

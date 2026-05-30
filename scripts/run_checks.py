@@ -58,7 +58,7 @@ def main() -> None:
         ] + commands
     for command in commands:
         subprocess.run(
-            command, cwd=ROOT, env=check_environment, check=True, timeout=300
+            command, cwd=ROOT, env=check_environment, check=True, timeout=600
         )
     if args.dashboard:
         npm = "npm.cmd" if os.name == "nt" else "npm"

@@ -15,6 +15,7 @@ def main() -> None:
     paths = result.stdout.decode().split("\0")
     forbidden = {
         ".planning",
+        ".local",
         ".venv",
         "node_modules",
         "build",

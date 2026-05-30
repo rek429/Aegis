@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aegis-ground"
 version = "0.1.0"
-description = "Local AEGIS ground-station foundation"
+description = "Local spacecraft telemetry collector and ground station"
 requires-python = ">=3.12"
 dynamic = ["dependencies"]
 

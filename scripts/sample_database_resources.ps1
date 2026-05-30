@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputPath,
     [int]$Seconds = 2700,
     [switch]$KeepAwake,
-    [string]$DockerPath = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
+    [string]$DockerPath = 'docker.exe'
 )
 $ErrorActionPreference = 'Stop'
 if ($Seconds -lt 1 -or $Seconds -gt 7200) { throw 'Invalid sampler duration' }
