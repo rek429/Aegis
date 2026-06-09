@@ -1,7 +1,7 @@
-# Testing strategy
+# Tests and checks
 
 For executed whole-system datasets, clock qualifications, fault recovery, resource
-analysis and final test counts, see Phase 9 verification.
+analysis and final test counts, see final verification and the qualified Phase 9 follow-up.
 Measurement procedure and core coverage describe
 repeatable commands. Timing acceptance remains explicitly conditional on a stable
 WSL clock; passing unit tests do not override that qualification.
@@ -14,8 +14,7 @@ a disposable database with an explicit test marker; never reset development data
 Commands require failure tests for lost accepted/applied ACKs, duplicate IDs with
 conflicting payloads, expiry while queued, collector crash during send, and new
 simulator boot. Network tests cover split/coalesced frames, invalid UTF-8, huge
-lengths, stalled header/body, silent loss, queue pressure, and reconnects. Phase 8
-adds role/session/CSRF tests; local capability restrictions are tested before P5.
+lengths, stalled header/body, silent loss, queue pressure, and reconnects. Security tests cover roles, sessions, CSRF and local command capability restrictions.
 
 The prototype's acceptance test is a real C++ -> TCP -> collector -> PostgreSQL ->
 HTTP path. A mock-only UI test cannot establish this. Final browser tests operate
@@ -26,11 +25,11 @@ the actual simulator; synthetic fixtures remain useful for targeted UI cases.
 See development setup for installation. From the repository root:
 
 ```bash
-cmake --preset debug -B /tmp/aegis-build-debug
-cmake --build /tmp/aegis-build-debug --parallel 2
-ctest --test-dir /tmp/aegis-build-debug --output-on-failure
-python scripts/check_simulator_cli.py /tmp/aegis-build-debug/simulator/aegis-simulator
-python scripts/check_spacecraft_cli.py /tmp/aegis-build-debug/simulator/aegis-simulator
+cmake --preset debug -B build/debug
+cmake --build build/debug --parallel 2
+ctest --test-dir build/debug --output-on-failure
+python scripts/check_simulator_cli.py build/debug/simulator/aegis-simulator
+python scripts/check_spacecraft_cli.py build/debug/simulator/aegis-simulator
 python -m ruff check ground_station scripts
 python -m ruff format --check ground_station scripts
 python -m mypy ground_station/src
@@ -106,7 +105,7 @@ CI repeats C++/Python/dashboard checks. Remote CI is unverified until actually r
 For the installed Python checks together, run
 `ground_station/.venv/Scripts/python.exe scripts/run_checks.py` on Windows.
 Add `--dashboard` to include its checks; from a Linux Python environment with the
-tools installed, `--build-dir /tmp/aegis-build-debug` also verifies C++.
+tools installed, `--build-dir build/debug` also verifies C++.
 
 ## Command verification
 
@@ -146,7 +145,7 @@ is not acceptance evidence. The fault demonstration is also part of enabled pyte
 See fault operation and executed Phase 6 results.
 
 ```bash
-python scripts/check_fault_pipeline.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator --env-file .env --output outputs/phase6-fault-debug.json
+python scripts/check_fault_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env --output outputs/phase6-fault-debug.json
 ```
 
 ## Dashboard verification

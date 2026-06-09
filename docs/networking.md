@@ -14,11 +14,11 @@ Windows is the editor/browser/Docker host.
 
 ```bash
 sudo apt-get install --no-install-recommends g++ cmake ninja-build libgtest-dev clang-format nlohmann-json3-dev python3-venv
-cmake --preset debug -B /tmp/aegis-build-debug
-cmake --build /tmp/aegis-build-debug --parallel 2
+cmake --preset debug -B build/debug
+cmake --build build/debug --parallel 2
 python3 -m venv ~/.venvs/aegis
-~/.venvs/aegis/bin/python -m pip install --require-hashes -r ground_station/requirements-dev.lock
-~/.venvs/aegis/bin/python -m pip install -e ground_station
+python -m pip install --require-hashes -r ground_station/requirements-dev.lock
+python -m pip install -e ground_station
 ```
 
 Use a separate Linux venv; do not reuse the Windows `.venv`. The inspected system
@@ -32,7 +32,7 @@ distributions; no dependency sources were vendored.
 Generate ignored configuration **only if `.env` does not already exist**:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/init_local.py
+python scripts/init_local.py
 ```
 
 The initializer generates random credentials, prints no secret values and refuses
@@ -56,23 +56,23 @@ docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait postg
 Migrate explicitly from WSL:
 
 ```bash
-~/.venvs/aegis/bin/python -m aegis_ground --migrate --env-file .env
+python -m aegis_ground --migrate --env-file .env
 ```
 
 Run the collector and API in **separate** WSL terminals:
 
 ```bash
-~/.venvs/aegis/bin/python -m aegis_ground --collect --env-file .env
+python -m aegis_ground --collect --env-file .env
 ```
 
 ```bash
-~/.venvs/aegis/bin/python -m aegis_ground --api --env-file .env --tls-cert .local/tls/cert.pem --tls-key .local/tls/key.pem
+python -m aegis_ground --api --env-file .env --tls-cert .local/tls/cert.pem --tls-key .local/tls/key.pem
 ```
 
 Run the simulator in a third terminal:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/run_simulator.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator --env-file .env -- --samples 20 --telemetry-hz 10
+python scripts/run_simulator.py --binary build/debug/simulator/aegis-simulator --env-file .env -- --samples 20 --telemetry-hz 10
 ```
 
 The helper passes credentials through the child environment, never command-line
@@ -211,20 +211,20 @@ transport, not encrypted remote spacecraft communication.
 Independent sender and memory collector, comparing 20 readings to a model replay:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/check_telemetry_link.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator
+python scripts/check_telemetry_link.py --binary build/debug/simulator/aegis-simulator
 ```
 
 All five components using a random disposable database, checking 20 complete
 payloads stored once and preserving state through an API restart:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/check_pipeline.py --binary /tmp/aegis-build-debug/simulator/aegis-simulator --env-file .env
+python scripts/check_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env
 ```
 
 The latter stops its child processes and drops only its new `aegis_test_…` database.
 The local Compose role has the create/drop permission needed for testing; it is
 not a production role design. Development data/volumes are not reset. This short
-functional check does not establish the planned 600-sample real-time acceptance
+functional check does not establish the separate 600-sample real-time acceptance
 run or performance/soak targets. See verification.
 
 The sustained harness runs the actual wall-paced 600-sample/1 Hz and
@@ -233,7 +233,7 @@ with independent collector/API/simulator processes for each. Use `--profile
 baseline` or `--profile soak` for isolated runs instead of `both`:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/check_sustained_pipeline.py --binary /tmp/aegis-build-release/simulator/aegis-simulator --env-file .env --profile both --output outputs/sustained.json
+python scripts/check_sustained_pipeline.py --binary build/release/simulator/aegis-simulator --env-file .env --profile both --output outputs/sustained.json
 ```
 
 It generates exactly k=1..N at simulation times k/rate, with no t=0 sample.
@@ -251,7 +251,7 @@ poll interval and HTTP time; it is not exact final-sample scheduling latency.
 Repeat failure/restart behavior separately:
 
 ```bash
-~/.venvs/aegis/bin/python scripts/check_recovery_pipeline.py --binary /tmp/aegis-build-release/simulator/aegis-simulator --env-file .env --output outputs/recovery.json
+python scripts/check_recovery_pipeline.py --binary build/release/simulator/aegis-simulator --env-file .env --output outputs/recovery.json
 ```
 
 This creates a bounded local PostgreSQL proxy for only the disposable experiment.
