@@ -1,66 +1,141 @@
 # AEGIS
 
-A local satellite simulation and ground-control project using C++20, Python,
-PostgreSQL, and TypeScript. The goal is to explore deterministic simulation,
-cross-language networking, command uncertainty, and failure recovery.
+A personal C++ and Python project for simulating a spacecraft, collecting its
+telemetry, and sending commands from a web dashboard. It runs locally and does
+not connect to real satellites.
 
-The C++ simulator models a battery and electrical bus, solar generation and
-eclipse, thermal state, circular orbit, held quaternion attitude, and operating
-modes. Fixed-step runs produce repeatable JSONL telemetry from those models.
-The Python collector authenticates local spacecraft, validates framed TCP streams,
-and can store telemetry in PostgreSQL. A separate FastAPI process exposes stored
-telemetry and explicitly enabled local simulated command controls. Commands have
-durable intent/attempt/outcome records, bounded retries and in-boot deduplication.
-Replayable fault schedules affect the actual power, thermal, sensor and transport
-models. Ground health rules persist evidence-based alerts and verified recovery.
-The React mission-control dashboard shows live telemetry, bounded history, fault
-evidence and command activity. Local HTTPS operator sessions, three roles, durable security audit and authorized
-browser command submission are implemented. See dashboard operation and operator setup.
+![AEGIS dashboard receiving model-generated telemetry](docs/images/overview.png)
 
-The read API includes connection/telemetry freshness, bounded cursor pagination
-and timezone-aware history filters. Storage operations retry transient failures
-within a fixed budget; prolonged outages can lose samples and report explicit
-drop/rejection counters. [Networking](docs/networking.md) describes the actual
-local bearer-token security boundary and repeatable reliability experiments.
-See local command control for opt-in security, five supported
-operations, uncertainty semantics and an independent-process API-to-C++ demonstration.
-Fault detection and recovery adds reproducible scenarios and durable
-alert lifecycles without automatic command issuance.
+I built AEGIS to work on C++, Python, networking, and the problems that show up
+when separate processes have to agree on state. The simulator generates the
+readings; the dashboard doesn't invent them. [More screenshots and the demo](docs/demo.md).
 
-This is a software simulation with simplified models, not flight software or a
-connection to real spacecraft. No paid services or satellite hardware are needed.
+## What it does
 
-## Structure
+- Models battery power, solar generation, temperature, circular orbit, and
+  operating modes with repeatable fixed steps; reports a held quaternion attitude.
+- Sends versioned JSON over length-prefixed TCP, with validation in both languages,
+  spacecraft identities, boot tracking, reconnects, and bounded queues.
+- Stores telemetry and command history in PostgreSQL, with duplicate detection
+  and a separate sequence counter for telemetry completeness.
+- Shows live charts, subsystem state, fault evidence, recovery, and command results.
+- Executes five simulated operations, with distinct applied, rejected, and unknown
+  outcomes. A successful socket write is not treated as successful execution.
+- Uses local HTTPS sessions, Argon2id passwords, CSRF protection, and three operator roles.
 
-- `simulator/`: C++ library, diagnostic executable, and GoogleTest tests.
-- `ground_station/`: AsyncIO collector, PostgreSQL storage, read API and tests.
-- `protocols/`: shared versioned JSON schemas and conformance examples.
-- `dashboard/`: React/TypeScript mission control with Tailwind and Recharts.
-- `infrastructure/`: loopback-only PostgreSQL development service.
-- `docs/`: architecture, requirements, protocol, setup, and verification.
-- `scripts/`: reproducible local checks.
+## How it fits together
 
-See setup, [architecture](docs/architecture.md),
-requirements, [protocol](docs/protocol.md), and
-[testing](docs/testing.md). Development planning is kept separately from the
-application documentation.
+C++20, Python/AsyncIO, PostgreSQL, FastAPI, React/TypeScript, Tailwind, and Recharts.
+Docker Compose runs the database; the other components run as local processes.
 
-Whole-system verification records complete telemetry
-datasets, actual command/failure tests and resource measurements. Independent
-real-time B/C and recovery qualification subsequently passed using isolated clocks.
-The follow-up report records the passed local acceptance
-checks, completed API memory investigation and limitations.
-
-See [simulation models and assumptions](docs/simulation.md) for equations, units,
-configuration options, mode guards and limitations. After building, try:
-
-```bash
-/tmp/aegis-build-debug/simulator/aegis-simulator --simulate --config simulator/config/default.conf --steps 6000
+```mermaid
+flowchart LR
+    Sim[C++ spacecraft models] -->|Framed TCP telemetry| Collector[Python collector]
+    Collector --> DB[(PostgreSQL)]
+    DB --> API[FastAPI]
+    API -->|HTTPS and WebSocket| UI[React dashboard]
+    UI -->|Authenticated command| API
+    API -->|Durable intent| DB
+    DB -->|Claim command| Collector
+    Collector -->|Command / ACK| Sim
 ```
 
-This generates 600 model-derived snapshots over 600 seconds of simulation time,
-without waiting ten minutes in real time or starting external services.
+- `simulator/`: models, protocol, TCP client, command execution, and C++ tests.
+- `ground_station/`: collector, API, storage, security, migrations, and Python tests.
+- `dashboard/`: React interface and browser/component checks.
+- `protocols/`: shared JSON schemas and examples.
+- `scripts/`: setup helpers, demos, and integration checks.
 
-For independent simulator/collector processes and the minimum PostgreSQL/HTTP
-pipeline, follow [networking and local operation](docs/networking.md). A repeatable
-integration command verifies actual model payloads through all five components.
+[Architecture and sequence diagrams](docs/architecture.md) ·
+[Protocol](docs/protocol.md) · [Simulation assumptions](docs/simulation.md)
+
+## Run it locally
+
+The complete system runs on Linux or Windows with WSL2. Local verification used
+Ubuntu 26.04/WSL2, GCC 15.2, Python 3.14.4, Node 24.21.0, and PostgreSQL 17.11.
+You need a C++20 compiler, CMake 3.25+, Python 3.12+, Node 24.15+ in the 24 series,
+and Docker with Compose. Other Linux configurations need their own verification.
+
+Follow the setup guide to install dependencies, build the
+simulator/dashboard, generate local credentials and a certificate, migrate the
+database, and create your first account. There is no default account or password.
+Keep existing environment files and database volumes.
+
+After setup, activate the Python environment in each terminal and run these from
+the repository root:
+
+```bash
+# Terminal 1: spacecraft receiver
+python -m aegis_ground --collect --env-file .env.commands
+
+# Terminal 2: API and built dashboard
+python -m aegis_ground --api --env-file .env.commands \
+  --dashboard-dir dashboard/dist \
+  --tls-cert .local/tls/cert.pem --tls-key .local/tls/key.pem
+
+# Terminal 3: simulator with command execution enabled
+python scripts/run_simulator.py --binary build/release/simulator/aegis-simulator \
+  --env-file .env.commands -- --telemetry-hz 5 --enable-commands
+```
+
+Open **https://127.0.0.1:8100** and sign in. Verify your local certificate first;
+use the exact configured hostname. Database, API, and telemetry ports are
+configurable. The default database port is 55440, not a required personal-machine
+setting. Configuration and stopping services.
+
+## Try the walkthrough
+
+With PostgreSQL running, a built simulator/dashboard, and Playwright Chromium installed:
+
+```bash
+python scripts/run_demo.py --binary build/release/simulator/aegis-simulator \
+  --output outputs/demo --record
+```
+
+This runs a roughly two-minute browser walkthrough against a disposable database:
+live model data, a physical fault and recovery, an applied command, a rejection,
+a lost acknowledgment shown as unknown, and a communication interruption. It saves
+screenshots and a silent browser recording under the ignored output directory.
+Use `--headed` to watch it locally. It does not reset your development database.
+[Demo steps, screenshots, and narration](docs/demo.md).
+
+## Tests and measured results
+
+The final local suite passed 80 C++ tests, 228 Python tests, and 15 frontend tests.
+Debug, Release, ASan/UBSan, database, cross-language, and real-browser checks are
+covered separately. [Running the checks](docs/testing.md).
+
+| Qualified local workload | Readings verified | Ingestion p95 | Command application p95 |
+|---|---:|---:|---:|
+| One spacecraft, 10 Hz, 30 minutes | 18,000 | 20.9 ms | 377 ms |
+| Three spacecraft, 5 Hz each, 10 minutes | 9,000 | 35.7 ms | 386 ms |
+
+Every stored payload matched a deterministic C++ replay. Recovery checks met the
+ten-second target at their documented restore/restart boundaries. Core coverage
+was 91.29% C++ lines and 92.53% Python statements. These are laptop measurements,
+not flight qualification or a guarantee for other hardware.
+Method and limits · Qualified results.
+
+The most useful lessons were about boundaries: accepted isn't applied, missing an
+ACK isn't proof of failure, live snapshots aren't complete history, and elapsed
+time measurements need a checked clock source. Those choices matter more here
+than adding another service or framework.
+
+## Security and limits
+
+Spacecraft TCP uses a plaintext bearer handshake on trusted local access; it is
+not an encrypted satellite uplink. The API requires local HTTPS and server-managed
+sessions. Commands are opt-in, validated, boot-bound, and checked against roles.
+Keep credentials and private keys out of Git and browser configuration.
+
+Models are simplified, outages can lose telemetry, and storage has no disk spool
+or automatic retention policy. Short local soaks do not prove indefinite
+leak-free operation. This is a learning project, not flight software or a system
+for public internet deployment. [Threat model](docs/security.md) ·
+Documentation index.
+
+## License
+
+No license has been assigned to AEGIS's original code yet. Existing third-party
+notices are preserved in [the dashboard notices](dashboard/THIRD_PARTY_NOTICES.md)
+and the dependency packages; they do not license the whole project.
