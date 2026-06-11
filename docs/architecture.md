@@ -32,7 +32,7 @@ increments an explicit counter. Offline JSONL replay does not wait in real time.
 
 Protocol v1 uses a four-byte big-endian length prefix and a 16 KiB payload limit.
 Both languages validate the shared envelope/schema, identities, timestamps and
-numeric bounds. The hello exchange provisions a spacecraft identity and token,
+numeric bounds. The hello exchange verifies the configured spacecraft identity and token,
 boot UUID, and negotiated capabilities. A new boot does not inherit the previous
 boot's command execution state. [Protocol details](protocol.md).
 
