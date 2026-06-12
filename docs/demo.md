@@ -50,7 +50,7 @@ reporting rate unchanged, so every stored payload can be checked against replay.
 The runner checks durable command states, actual recovery evidence, and all stored
 payloads against an independent C++ replay. Counts can vary slightly with startup
 and shutdown; the walkthrough is not a throughput or timing acceptance benchmark.
-The separate qualified workloads provide those measurements.
+The separate [Measured results](results.md) provide those measurements.
 
 ## Screenshots
 

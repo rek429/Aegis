@@ -114,7 +114,7 @@ Every stored payload matched a deterministic C++ replay. Recovery checks met the
 ten-second target at their documented restore/restart boundaries. Core coverage
 was 91.29% C++ lines and 92.53% Python statements. These are laptop measurements,
 not flight qualification or a guarantee for other hardware.
-Method and limits · Qualified results.
+Method and limits · [Measured results](docs/results.md).
 
 The most useful lessons were about boundaries: accepted isn't applied, missing an
 ACK isn't proof of failure, live snapshots aren't complete history, and elapsed

@@ -165,7 +165,7 @@ evidence, not telemetry inference or a late receipt ACK.
 
 ## Fault-profile telemetry extensions
 
-Phase 6 optionally adds typed `sensor_validity.temperature` and
+Telemetry optionally includes typed `sensor_validity.temperature` and
 `subsystem_status.solar/thermal` booleans to the telemetry payload schema.
 Default snapshots/fixtures are unchanged. Fault-profile consumers must use the
 updated schema. Invalid sensor placeholders are finite and explicitly marked;

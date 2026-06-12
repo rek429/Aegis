@@ -1,7 +1,7 @@
 # Tests and checks
 
 For executed whole-system datasets, clock qualifications, fault recovery, resource
-analysis and final test counts, see final verification and the qualified Phase 9 follow-up.
+analysis and final test counts, see [measured results](results.md).
 Measurement procedure and core coverage describe
 repeatable commands. Timing acceptance remains explicitly conditional on a stable
 WSL clock; passing unit tests do not override that qualification.
@@ -62,7 +62,7 @@ Run the independent-process demonstrations from [networking](networking.md):
 Both require an existing C++ binary, and the latter requires running PostgreSQL.
 These short tests do not replace the real-time acceptance and soak profiles below.
 
-Phase 4 recovery coverage includes a real local PostgreSQL connection fault
+Storage recovery coverage includes a real local PostgreSQL connection fault
 injector, collector crash/restart, API restart, simulator/new-boot restart,
 bounded sender overflow and duplicate/decreasing-wire-sequence rejection. It
 closes only the experiment's own proxied connections; it never stops the shared
@@ -109,13 +109,12 @@ tools installed, `--build-dir build/debug` also verifies C++.
 
 ## Command verification
 
-Phase 5 adds 12 C++ command-engine cases, durable intent/attempt/lifecycle tests,
+The suite includes C++ command-engine cases, durable intent/attempt/lifecycle tests,
 local API authorization/input limits, real C++ ACK-loss/late-ACK/reconnect/boot and
 database-fault cases, plus a real collector-process SIGKILL and an independent
-API/collector/simulator demonstration. At Phase 5 completion the enabled suite had
-69 C++ and 156 Python cases per selected build; all earlier cases remain. Command failure
+API/collector/simulator demonstration. Command failure
 injection drops only scoped test frames/connections and uses disposable databases.
-See command verification for results and clocks/limits.
+See [Measured results](results.md) for results and clocks/limits.
 
 `scripts/check_command_pipeline.py` is the repeatable command acceptance command;
 local command setup describes operation. It is also exercised by
@@ -123,7 +122,7 @@ enabled pytest and the prepared integration workflow. The separate local operato
 token never appears in command arguments or logs. The simulator launch helper
 strips AEGIS database/operator variables from its child environment.
 
-## Later measurements
+## Benchmark checks
 
 Profiles: 1 craft at 1 Hz for 10 minutes; 1 at 10 Hz for 30 minutes; 3 at 5 Hz for
 10 minutes; controlled fault/outage runs. Record revision, OS/CPU/memory, dependency
@@ -137,15 +136,15 @@ The long soak test is manual, not a requirement on every push.
 
 ## Fault acceptance
 
-Phase 6 adds nine C++ schedule/model/replay cases and Python threshold, durable
+The suite includes C++ schedule/model/replay cases and Python threshold, durable
 lifecycle, ordering, restart, real database-outage and independent-process cases.
-All original 69 C++ and 156 Python cases remain. Use the existing binary/database
+Use the existing binary/database
 environment variables above to enable the full suite; a skipped integration test
 is not acceptance evidence. The fault demonstration is also part of enabled pytest.
-See fault operation and executed Phase 6 results.
+See fault operation and [Measured results](results.md).
 
 ```bash
-python scripts/check_fault_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env --output outputs/phase6-fault-debug.json
+python scripts/check_fault_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env --output outputs/fault-check.json
 ```
 
 ## Dashboard verification
@@ -159,7 +158,7 @@ suite; skipped integration tests do not count as acceptance.
 
 Dashboard operation contains the Playwright pipeline command.
 It uses real processes and a disposable database, not mocked browser responses.
-See Phase 7 verification for the executed checks.
+See [Measured results](results.md) for the executed checks.
 
 ## Operator security verification
 
@@ -167,7 +166,7 @@ See Phase 7 verification for the executed checks.
 check passwords, secure cookies, rotation/logout, the role matrix with actual
 command admission, CSRF/Origin/Host/body validation, revocation across application
 instances, WebSocket expiry/revocation, expiry at command admission, duplicate
-ownership/atomic audit, persisted throttles and safe database failures. The Phase 7
+ownership/atomic audit, persisted throttles and safe database failures. The read-only
 shutdown regression remains unchanged. Historical unauthenticated fixtures explicitly
 select the legacy test factory; normal deployment is secured by default.
 

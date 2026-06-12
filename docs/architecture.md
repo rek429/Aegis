@@ -118,4 +118,4 @@ This is a single-host personal project with simplified spacecraft physics and
 local simulated commands. It has no real uplink, hardware integration, high-fidelity
 orbit prediction, automatic storage retention, public hosting setup or flight
 certification. The tested local performance and recovery results are in the
-qualified report; earlier reports remain available as history.
+[Measured results](results.md).

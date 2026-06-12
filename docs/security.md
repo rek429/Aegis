@@ -1,7 +1,7 @@
 # Local operator security and threat model
 
-Phase 8 architecture, November 27, 2026. The boundary below is implemented;
-verification records executed evidence and limitations.
+The boundary below is implemented for local use. See [testing](testing.md) for
+security checks and [measured results](results.md) for local observations.
 
 The simulator, collector, API process, local PostgreSQL role and host administrator
 are trusted. Browsers and all request/message content are untrusted. The API and
@@ -55,5 +55,5 @@ fall back to anonymous HTTP when TLS or account initialization is missing.
 
 Session restart/revocation, complete role matrix, CSRF/Origin/Host failures,
 credential leakage, replay, malformed input, WebSocket expiry and real browser
-commands require automated verification before Phase 8 acceptance. Performance
-qualification and retention policy remain Phase 9 work.
+commands are covered by automated checks. See [testing](testing.md). Performance
+qualification is documented separately; automatic retention is not implemented.

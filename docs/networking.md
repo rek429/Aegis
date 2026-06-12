@@ -194,8 +194,8 @@ Both interfaces remain restricted to trusted loopback access. Local hostile
 processes/privileged users are outside this development trust boundary. Existing
 16 KiB frame, 16-connection, cache, socket, queue and deadline limits remain in
 place. Do not expose this transport remotely as if it provided cryptographic peer
-authentication. Later operator security and remote transport design remain separate
-work; Phase 4 adds no command execution.
+authentication. Operator sessions protect the HTTPS API separately; this TCP transport is
+not designed for untrusted remote networks.
 
 Only local `postgresql+psycopg` URLs scoped to `aegis` or guarded `aegis_test_…`
 databases are accepted. The pool has two connections/no overflow with bounded
@@ -225,7 +225,7 @@ The latter stops its child processes and drops only its new `aegis_test_…` dat
 The local Compose role has the create/drop permission needed for testing; it is
 not a production role design. Development data/volumes are not reset. This short
 functional check does not establish the separate 600-sample real-time acceptance
-run or performance/soak targets. See verification.
+run or performance/soak targets. See [Measured results](results.md).
 
 The sustained harness runs the actual wall-paced 600-sample/1 Hz and
 18,000-sample/10 Hz profiles concurrently in **separate** disposable databases,
