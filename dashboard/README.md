@@ -1,23 +1,29 @@
-# Mission control dashboard
+# Dashboard
 
-React, TypeScript, Tailwind and Recharts views of actual AEGIS records: overview,
-subsystems, telemetry history, faults and permission-aware command activity.
+React, TypeScript, Tailwind and Recharts views of actual AEGIS telemetry: overview,
+subsystems, history, fault evidence and command outcomes. The orbital view is a
+schematic; the data comes from stored simulator readings.
 
-```sh
+```bash
 npm ci
 npm run check
 npm test
 npm run build
 ```
 
-Serve the built `dist/` through FastAPI using `--dashboard-dir dashboard/dist`
-from the repository root. The Vite development server does not proxy the API.
-See dashboard operation for setup, bounds, security and
-real-process browser verification. No browser token configuration is required.
+Serve `dist/` through FastAPI with `--dashboard-dir dashboard/dist` from the root.
+The Vite development server does not proxy the backend. See the [main setup](../README.md#run-it-locally)
+and [accounts/HTTPS](../docs/security.md). No private token belongs in Vite variables
+or browser storage. Observers can read; operator commands and administrator views
+are enabled by backend permissions.
 
-Derived from the Vite React/TypeScript starter (create-vite 9.3.4); application
-components and styling are specific to AEGIS. Preserve [third-party notices](THIRD_PARTY_NOTICES.md)
-and licenses in the package inventory and installed distributions.
+The browser receives bounded latest-state snapshots every two seconds, rather
+than every telemetry sample. It retains at most 500 live readings plus one
+500-row history page; cursor controls retrieve older data. It reconnects with
+bounded backoff and refreshes history. Gaps remain visible and stale state cannot
+appear fresh. Acknowledging an alert does not repair it; a lost command ACK is
+unknown until supported by execution evidence.
 
-Phase 8 adds same-origin HTTPS login/logout, server session recovery, operator
-command forms and administrator account/audit views. Follow operator setup; no private command token belongs in the frontend.
+For real-process browser verification, see [testing](../docs/testing.md) and the
+[demo](../docs/demo.md). Derived from the Vite React/TypeScript starter; preserve
+[third-party notices](THIRD_PARTY_NOTICES.md) and installed dependency licenses.

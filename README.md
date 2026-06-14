@@ -56,10 +56,44 @@ Ubuntu 26.04/WSL2, GCC 15.2, Python 3.14.4, Node 24.21.0, and PostgreSQL 17.11.
 You need a C++20 compiler, CMake 3.25+, Python 3.12+, Node 24.15+ in the 24 series,
 and Docker with Compose. Other Linux configurations need their own verification.
 
-Follow the setup guide to install dependencies, build the
-simulator/dashboard, generate local credentials and a certificate, migrate the
-database, and create your first account. There is no default account or password.
-Keep existing environment files and database volumes.
+From the repository root in Bash, install the locked dependencies and build:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r ground_station/requirements-dev.lock
+python -m pip install --no-deps -e ground_station
+cmake --preset release
+cmake --build --preset release
+cd dashboard
+npm ci
+npm run build
+cd ..
+```
+
+On Ubuntu, the build also needs Ninja, nlohmann/json, GoogleTest, Python venv
+support and OpenSSL. Check installed versions first; the usual package names are
+`g++ cmake ninja-build libgtest-dev nlohmann-json3-dev python3-venv openssl`.
+Keep Linux and Windows virtual environments, node_modules and build outputs separate.
+An external Linux build directory is faster for a Windows-mounted checkout;
+use its path consistently with the later `--binary` argument.
+
+For a new checkout, generate local credentials and initialize the database:
+
+```bash
+python scripts/init_local.py
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait postgres
+python scripts/init_command_access.py
+python -m aegis_ground --migrate --env-file .env.commands
+python -m aegis_ground --init-admin --username my_admin --env-file .env.commands
+```
+
+The last command prompts privately for a new password; there is no default login.
+Reuse existing environment files, accounts and volumes. The generators refuse
+to overwrite files. If 55440 is unavailable, use `--postgres-port 56540` when
+creating `.env`; keep both database port values and any command profile consistent.
+Docker Compose can run from PowerShell if the WSL Docker shim is unavailable.
+Create a [local HTTPS certificate](docs/security.md#local-https) before starting the API.
 
 After setup, activate the Python environment in each terminal and run these from
 the repository root:
@@ -81,7 +115,9 @@ python scripts/run_simulator.py --binary build/release/simulator/aegis-simulator
 Open **https://127.0.0.1:8100** and sign in. Verify your local certificate first;
 use the exact configured hostname. Database, API, and telemetry ports are
 configurable. The default database port is 55440, not a required personal-machine
-setting. Configuration and stopping services.
+setting. Stop the three processes with Ctrl+C. Stop PostgreSQL with
+`docker compose --env-file .env -f infrastructure/compose.yaml stop postgres`;
+keep its volume. API and telemetry ports come from the local environment files.
 
 ## Try the walkthrough
 
@@ -114,7 +150,7 @@ Every stored payload matched a deterministic C++ replay. Recovery checks met the
 ten-second target at their documented restore/restart boundaries. Core coverage
 was 91.29% C++ lines and 92.53% Python statements. These are laptop measurements,
 not flight qualification or a guarantee for other hardware.
-Method and limits · [Measured results](docs/results.md).
+[Benchmarks, method and limits](docs/results.md).
 
 The most useful lessons were about boundaries: accepted isn't applied, missing an
 ACK isn't proof of failure, live snapshots aren't complete history, and elapsed
@@ -132,10 +168,11 @@ Models are simplified, outages can lose telemetry, and storage has no disk spool
 or automatic retention policy. Short local soaks do not prove indefinite
 leak-free operation. This is a learning project, not flight software or a system
 for public internet deployment. [Threat model](docs/security.md) ·
-Documentation index.
+[Architecture](docs/architecture.md).
 
 ## License
 
 No license has been assigned to AEGIS's original code yet. Existing third-party
 notices are preserved in [the dashboard notices](dashboard/THIRD_PARTY_NOTICES.md)
-and the dependency packages; they do not license the whole project.
+and [C++ package notices](docs/third-party/nlohmann-json.txt) /
+[GoogleTest notice](docs/third-party/googletest.txt); they do not license the whole project.
