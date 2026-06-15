@@ -183,8 +183,55 @@ produces no telemetry. stdout contains only complete JSONL samples during succes
 
 ## Deterministic fault schedules
 
-Both model-only and TCP modes accept `--faults FILE`. The default has no injection.
-Fault operation specifies bounded half-open simulation-time windows,
-physical effects, validity metadata, recovery and accelerated bench assumptions.
-Schedules alter existing power/thermal models; they do not introduce database or
-UI dependencies, automatic command issuance, or hardcoded demonstration snapshots.
+Both model-only and TCP modes accept `--faults FILE`; default runs have no
+injection. For a repeatable model-only example:
+
+```bash
+build/release/simulator/aegis-simulator --simulate \
+  --config simulator/scenarios/recovery.conf \
+  --faults simulator/scenarios/recovery.faults --steps 430 > outputs/recovery.jsonl
+```
+
+Create `outputs/` first. `--simulate` is unpaced; identical config, seed and steps
+replay identical telemetry. Network scheduling and UTC command expiry are separate.
+The short [demo](demo.md) uses the accelerated thermal bench, not calibrated
+satellite cooling. Ground detection observes readings, not the injection schedule.
+
+## Schedule contract and physical assumptions
+
+Each non-comment line is `kind start_us duration_us magnitude`. Windows are
+half-open `[start, start + duration)` in integer simulation microseconds, evaluated
+at completed physics steps. A window shorter than a step may not be observed;
+telemetry only observes reporting boundaries. Maximum 32 windows, 128 lines,
+256 characters per line, one simulation year, finite positive magnitude up to
+1000; ACK delay has a stricter ten-second maximum. Same-kind overlapping windows
+are rejected. Distinct faults can overlap. Input is bounded before parsing.
+
+| Kind | Affected subsystem and effect | Severity / detection evidence | End/recovery behavior |
+|---|---|---|---|
+| `battery_drain` | Power: magnitude W added to model demand | Warning/critical battery, voltage or unserved-load rules | Extra demand stops; consumed energy remains consumed, charging must restore battery |
+| `low_voltage` | Power: model bus voltage multiplied by 0.7 | Warning/critical voltage measurement | Brownout disturbance stops; next model voltage is observed |
+| `solar_failure` | Solar generation forced to zero | Critical explicit solar status; battery/power rules remain independent | Generation follows attitude/eclipse model again |
+| `overheating` | Thermal: magnitude W added to background heat | Warning/critical measured temperature | Heater stops; thermal energy cools through the existing integrator |
+| `thermal_failure` | Thermal: emissivity becomes zero (radiator failure) | Critical explicit thermal status; temperature independently evaluated | Emissivity restored; stored heat does not disappear |
+| `sensor_invalid` | Temperature measurement declared invalid, finite placeholder 0 C | Warning sensor validity; temperature-based detection/recovery suspended | Actual internal temperature continues evolving; next valid reading can prove recovery |
+| `communication_loss` | TCP: disconnect and refuse reconnect during window | Warning/critical ground communication and telemetry age | Existing bounded reconnect/backoff resumes; queued snapshots may be delivered late |
+| `ack_delay` | Command transport: magnitude seconds of simulation-time delay | Command lifecycle remains accepted/unknown until actual evidence arrives | Queue releases due ACKs; expiry/reconciliation rules unchanged |
+| `ack_loss` | Command transport: suppress ACKs generated during window | Missing ACK is uncertainty, not a physical fault or proven execution | New/retried messages after window follow normal cached execution rules; no automatic replay |
+| `telemetry_generation` | Reporting: suppress snapshots after counter allocation | Telemetry gaps/staleness, independent of heartbeat freshness | Physics never skips a step; subsequent snapshots preserve sequence gaps |
+| `telemetry_delivery` | Reporting transport: discard queued snapshots selected during window | Drop count, gaps, telemetry staleness while heartbeat can remain live | Subsequent deliveries resume; no invented historical readings |
+
+Magnitude is a switch for all other kinds: any allowed positive value enables
+the documented fixed effect. The live delayed-ACK queue is bounded to 64 entries;
+overflow drops ACK evidence and therefore cannot manufacture success. Fault
+windows do not clear or extend command expiry. Completion diagnostics distinguish
+`generation_suppressed` from `dropped_telemetry` (transport/queue delivery loss);
+finite `--samples` runs count scheduled reporting boundaries even if suppressed. Network threads read only the
+atomic simulation clock and immutable plan. The physics owner alone changes
+model state. Existing queue sizes, framing limits and network deadlines remain.
+
+The short recovery profile uses a deliberately small 20 J/K thermal capacity.
+It is an accelerated engineering bench example, not a calibrated flight model.
+The depletion profile uses a 0.1 Wh battery and safe mode to make discharge and
+recharge observable without hours of wall time. Orbital, power and thermal model
+equations remain those documented in [simulation](simulation.md).

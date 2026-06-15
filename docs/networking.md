@@ -5,7 +5,7 @@ The collector authenticates a provisioned local spacecraft, validates framed v1
 messages, and either retains bounded recent memory samples or commits them to
 PostgreSQL. A separate FastAPI process reads durable data. The dashboard remains
 a starter. Default operation remains telemetry-only; see
-opt-in local simulated commands for the separate command profile.
+[opt-in local simulated commands](architecture.md) for the separate command profile.
 
 ## Build and install
 
@@ -201,7 +201,7 @@ Only local `postgresql+psycopg` URLs scoped to `aegis` or guarded `aegis_test_�
 databases are accepted. The pool has two connections/no overflow with bounded
 connect/acquisition/statement/lock waits. The default read-only API binds to loopback,
 bounds requests/concurrency, sanitizes database errors and has no wildcard CORS.
-Explicit opt-in adds guarded command endpoints with a separate
+Explicit opt-in adds [guarded command endpoints](architecture.md) with a separate
 operator token and Origin checks. Operator sessions, roles, session CSRF controls,
 retention and the integrated dashboard remain future work. This is a trusted local development
 transport, not encrypted remote spacecraft communication.
@@ -282,7 +282,7 @@ establish how many failures occurred after readiness; latency samples cover
 post-readiness latest queries. Interpret those counters alongside the durable
 telemetry ledger and report this measurement boundary.
 
-Normal API reads now require local HTTPS operator sessions. Follow operator setup before launching the API; the simulator/collector remain independent of browser login.
+Normal API reads now require local HTTPS operator sessions. Follow [operator setup](security.md) before launching the API; the simulator/collector remain independent of browser login.
 
 ## Independently provisioned spacecraft
 
@@ -298,4 +298,66 @@ mode `0600` inside WSL). Provision each simulator with its matching existing
 This provides independent identity admission, not encryption of the spacecraft TCP
 channel. The existing local bearer-authentication limits still apply. The measured
 three-spacecraft workload and secured failure matrix are documented in
-whole-system testing.
+[whole-system testing](results.md).
+
+
+## Telemetry and health rules
+
+Fault-enabled snapshots add optional `sensor_validity.temperature` and
+`subsystem_status.{solar,thermal}` booleans to Protocol v1. Default snapshots and
+all existing fixtures are unchanged. Both current codecs validate these typed
+extensions. Older strict-schema readers need the updated schema before receiving
+fault-profile snapshots. NaN, infinity and out-of-schema numeric packets are still
+rejected; they are not converted into valid physical fault evidence.
+
+Ground rules use actual validated model measurements and explicitly reported
+subsystem status, not the launch schedule. The collector does not load the fault
+plan. Zero solar power alone does not imply failed panels: eclipse/orientation can
+legitimately suppress generation. Missing subsystem status makes no health or
+recovery assertion about that subsystem.
+
+| Rule | Warning | Critical | Evidence required to resolve |
+|---|---|---|---|
+| Low battery | <=20% | <=10% | >=25% |
+| Low bus voltage | <=10.5 V | <=9.5 V | >=11 V |
+| Hot temperature | >=55 C | >=70 C | Valid temperature <=50 C |
+| Cold temperature | <=-10 C | <=-20 C | Valid temperature >=-5 C |
+| Power deficit | Unserved power >1e-9 W | >1 W | <=1e-9 W |
+| Sensor invalid | Invalid temperature sensor | — | Explicitly valid temperature sample (legacy v1 implies valid) |
+| Solar/thermal malfunction | — | Explicit status false | Explicit status true |
+| Communication stale | No validated traffic >=3 s | >=5 s | Validated traffic returns |
+| Telemetry stale | No durable telemetry >=3 s | >=5 s | A newer validated telemetry reading commits |
+| Telemetry gap | Confirmed missing per-boot telemetry sequence numbers | — | A newer contiguous reading proves current flow resumed; missing historical data remains missing |
+
+Threshold equality is intentional. Battery/voltage/thermal hysteresis holds the
+existing alert inside the warning-to-recovery band. Invalid temperature cannot
+raise or resolve a thermal measurement alert. Sensor, electrical and subsystem
+status alerts can coexist; correlation is shared spacecraft, boot and telemetry
+sequence/simulation time. This is evidence correlation, not causal diagnosis.
+
+Use `--collect --health-config path.json` to override numeric `HealthConfig` fields,
+for example `{"hot_warning":60,"hot_critical":75,"hot_recovery":55}`. Files are
+strict JSON objects, at most 4096 bytes; unknown/duplicate keys, boolean/nonfinite
+thresholds or inconsistent ordering fail startup. Freshness thresholds are ground
+UTC database-age checks evaluated every 0.5 seconds for at most 16 provisioned
+identities. Default telemetry rates are >=1 Hz; adapt thresholds to an intentional
+longer reporting period. Buffered old readings can keep receipt freshness healthy
+during a generation outage.
+A separate `telemetry_gap` rule records missing sequence ranges even in that case.
+It uses the telemetry counter, never heartbeat/ACK wire-counter gaps. Its recovery
+means contiguous current flow, not restoration of lost history. Initial partial
+boot observation alone is not treated as a known gap.
+Missing data alone cannot establish a physical subsystem failure. Maintenance runs only while
+the collector is running; a stopped ground station cannot provide continuous
+alert detection or reconstruct every unobserved fault after restart.
+
+
+## Alert lifecycle
+
+Detection, updates and recovery are stored with the readings that establish them.
+Acknowledgment records awareness; it is not repair and does not resolve a fault.
+Only later valid evidence crossing the recovery threshold resolves the episode.
+Restarted collectors reload durable state. Missing or invalid sensor evidence
+cannot establish physical recovery; traffic freshness and telemetry freshness are
+separate. An ended fault schedule does not prove that thermal or battery state has
+recovered. The collector does not read the simulator's schedule.

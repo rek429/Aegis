@@ -5,7 +5,7 @@ clock/JSONL modes and adds a separate wall-paced TCP streaming mode. Nine shared
 JSON schemas under [protocols/schemas](../protocols/schemas) are consumed by C++ and
 Python; [networking](networking.md) documents operation. Command schemas are defined
 and validated; negotiated `commands-v1` now enables the bounded command lifecycle
-below. See local command operation. Default runs remain telemetry-only.
+below. See [local command operation](architecture.md). Default runs remain telemetry-only.
 
 ## Transport and parsing
 
@@ -55,7 +55,7 @@ the trusted loopback deployment boundary.
 
 Both peers advertise `telemetry-v1` and `heartbeat-v1` by default. Explicit command
 opt-in on both peers adds `commands-v1`; commands are dispatched only after that
-capability is negotiated. See command operation.
+capability is negotiated. See [command operation](architecture.md).
 
 ## Telemetry
 
@@ -169,4 +169,4 @@ Telemetry optionally includes typed `sensor_validity.temperature` and
 `subsystem_status.solar/thermal` booleans to the telemetry payload schema.
 Default snapshots/fixtures are unchanged. Fault-profile consumers must use the
 updated schema. Invalid sensor placeholders are finite and explicitly marked;
-NaN/out-of-range packets remain invalid. See fault telemetry rules.
+NaN/out-of-range packets remain invalid. See [fault telemetry rules](simulation.md).

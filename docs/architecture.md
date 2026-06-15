@@ -77,7 +77,7 @@ there is no sufficient outcome evidence. It is not automatically replayed into a
 new boot. A browser retry reuses the same intent ID and original deadline rather
 than creating a second operation. In-boot execution deduplication and bounded
 retries are not a promise of exactly-once behavior across arbitrary crashes.
-Command lifecycle.
+[Command lifecycle](architecture.md).
 
 ## Faults and the dashboard
 
@@ -86,7 +86,7 @@ bus voltage, heat/cooling, sensor validity, telemetry delivery and ACKs. Ground
 rules persist detection evidence, acknowledgment and verified recovery. An alert
 is not automatically a command; the system does not issue corrective commands on
 its own. Physical cooling takes model time, independent of connection recovery.
-[Models](simulation.md) · Fault rules.
+[Models](simulation.md) · [Fault rules](simulation.md).
 
 The API serves bounded history and coherent repeatable-read live snapshots.
 Each selected spacecraft gets a replaceable snapshot every two seconds, not an
@@ -94,7 +94,7 @@ event log of every reading. The browser retains at most 500 live readings plus
 one 500-row historical page. Gaps, boot changes and invalid sensor values break
 chart lines. Connection freshness, telemetry freshness and dashboard link state
 are distinct; a live heartbeat cannot turn an old reading into fresh telemetry.
-Slow browsers cannot block collection. Dashboard behavior.
+Slow browsers cannot block collection. [Dashboard behavior](../dashboard/README.md).
 
 ## Trust and failure boundaries
 
@@ -110,7 +110,7 @@ Slow browsers cannot block collection. Dashboard behavior.
   guarantee. Prolonged failures can lose samples. Drop counters and final ledgers
   describe their own boundaries rather than being added as independent losses.
 
-[Security assumptions](security.md) · Benchmarks and measurement clocks.
+[Security assumptions](security.md) · [Benchmarks and measurement clocks](results.md).
 
 ## Scope
 
@@ -119,3 +119,33 @@ local simulated commands. It has no real uplink, hardware integration, high-fide
 orbit prediction, automatic storage retention, public hosting setup or flight
 certification. The tested local performance and recovery results are in the
 [Measured results](results.md).
+
+
+## Supported commands
+
+| Name | Arguments | Applied result/behavior |
+|---|---|---|
+| `request_status` | `{}` | Current model mode, reporting rate, battery and temperature, with simulation/step evidence |
+| `set_telemetry_rate` | `{"hz": integer}` | Sets an allowed reporting rate compatible with the configured physics step; physics step/state integration are unchanged |
+| `set_mode` | `{"mode": "safe"/"nominal"/"science"}` | Uses the existing battery, thermal and transition guards; later model telemetry reflects the actual operating load |
+| `request_diagnostics` | `{}` | Queue depth, cumulative dropped telemetry, pending commands, execution count and supported diagnostic latch |
+| `clear_fault` | `{"fault_id": "telemetry_overflow"}` | Clears only the transport-overflow latch at a physics boundary; cumulative drops remain unchanged |
+
+The reporting-rate enum is the shared protocol enum. Not every rate fits every
+physics step: e.g. 8 Hz is incompatible with the default 100 ms step and is
+rejected at the simulator without changing settings. Safe-to-science mode changes
+must still transition through nominal. A typed but unsupported fault ID returns
+`rejected/unsupported`; physical low-battery/power/temperature conditions cannot
+be erased. New drops re-latch the overflow diagnostic. The separate
+[fault injection and alert lifecycle](simulation.md) cannot be cleared by this command.
+
+
+The command profile and simulator must both opt in; both peers negotiate
+`commands-v1`. The browser submits session/CSRF-protected JSON to
+`/api/v1/operator/spacecraft/{identity}/commands`. Requests contain a UUIDv4 command
+ID, current target boot, operation/arguments and a UTC deadline at most 60 seconds
+ahead. Bodies are bounded to 4096 bytes. Repeating an identical intent ID returns
+the stored intent; changing its payload returns 409. Another account cannot take
+ownership. A 201 response means queued intent, not execution. The UI retries a lost
+response with the same ID and original deadline; it never retargets a new boot.
+See [Protocol v1](protocol.md) for message fields and [security](security.md) for roles.

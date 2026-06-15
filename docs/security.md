@@ -57,3 +57,40 @@ Session restart/revocation, complete role matrix, CSRF/Origin/Host failures,
 credential leakage, replay, malformed input, WebSocket expiry and real browser
 commands are covered by automated checks. See [testing](testing.md). Performance
 qualification is documented separately; automatic retention is not implemented.
+
+
+## Local HTTPS
+
+Generate a certificate only when neither file exists; keep an existing matching
+pair. For local development, from the root with OpenSSL installed:
+
+```bash
+mkdir -p .local/tls
+umask 077
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout .local/tls/key.pem -out .local/tls/cert.pem -days 30 \
+  -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
+openssl x509 -in .local/tls/cert.pem -noout -fingerprint -sha256
+```
+
+Keep the private key ignored. Compare the fingerprint before a local browser
+exception; do not disable verification globally or change OS trust for the demo.
+Use the exact configured origin: `localhost` and `127.0.0.1` are different origins.
+
+## Accounts
+
+The [README](../README.md#run-it-locally) covers administrator bootstrap. It needs
+an interactive terminal and an empty account table. Usernames are 3–32 lowercase
+letters/digits/underscores/hyphens, starting with a letter; passwords are 12–128
+characters. Administrators create accounts and change other accounts through the
+Administration view; changes revoke that account's sessions. A second administrator
+must handle changes to an administrator's own account.
+
+Observers can read telemetry, alerts and command history. Operators can also
+submit commands; administrators additionally manage accounts and inspect audit.
+Sessions expire after 30 minutes without sliding renewal and survive API restart.
+Login is limited to ten attempts per minute for the local service. At most 32
+accounts and eight retained sessions per account are allowed. Already committed
+commands continue after logout: revocation prevents new admission, not execution
+of an existing intent. Audit history is application-immutable, not tamper-proof
+against the database owner.
