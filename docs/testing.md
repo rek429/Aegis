@@ -1,184 +1,97 @@
-# Tests and checks
+# Tests
 
-For executed whole-system datasets, clock qualifications, fault recovery, resource
-analysis and final test counts, see [measured results](results.md).
-Measurement procedure and core coverage describe
-repeatable commands. Timing acceptance remains explicitly conditional on a stable
-WSL clock; passing unit tests do not override that qualification.
+Build the [local setup](../README.md#run-it-locally) first. The simulator and Python
+services run in Linux/WSL; keep their environment separate from Windows tooling.
+The full local suite has 80 C++ tests, 228 Python tests and 15 frontend tests.
+[Results](results.md) records the measured scope and limitations.
 
-Test pure simulation separately from wall-clock scheduling and sockets. Clock tests
-must run instantly without sleeping. Cross-language protocol tests use shared
-valid/invalid fixtures and actual loopback sockets. PostgreSQL tests must run against
-a disposable database with an explicit test marker; never reset development data.
+## C++
 
-Commands require failure tests for lost accepted/applied ACKs, duplicate IDs with
-conflicting payloads, expiry while queued, collector crash during send, and new
-simulator boot. Network tests cover split/coalesced frames, invalid UTF-8, huge
-lengths, stalled header/body, silent loss, queue pressure, and reconnects. Security tests cover roles, sessions, CSRF and local command capability restrictions.
-
-The prototype's acceptance test is a real C++ -> TCP -> collector -> PostgreSQL ->
-HTTP path. A mock-only UI test cannot establish this. Final browser tests operate
-the actual simulator; synthetic fixtures remain useful for targeted UI cases.
-
-## Current checks
-
-See development setup for installation. From the repository root:
+Keep Debug, Release and sanitizer builds separate:
 
 ```bash
-cmake --preset debug -B build/debug
-cmake --build build/debug --parallel 2
-ctest --test-dir build/debug --output-on-failure
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+cmake --preset sanitized
+cmake --build --preset sanitized
+ctest --preset sanitized
 python scripts/check_simulator_cli.py build/debug/simulator/aegis-simulator
 python scripts/check_spacecraft_cli.py build/debug/simulator/aegis-simulator
+```
+
+Tests cover fixed-step time, conservation, model bounds, mode transitions,
+protocol parsing, sender queues, commands and deterministic fault replay. The
+sanitizer configuration enables AddressSanitizer and UndefinedBehaviorSanitizer.
+
+## Python and PostgreSQL
+
+Activate the project Python environment, then run:
+
+```bash
 python -m ruff check ground_station scripts
 python -m ruff format --check ground_station scripts
 python -m mypy ground_station/src
+export AEGIS_PROTOCOL_BINARY="$PWD/build/debug/simulator/aegis-protocol"
+export AEGIS_SIMULATOR_BINARY="$PWD/build/debug/simulator/aegis-simulator"
+# Set AEGIS_TEST_DATABASE_URL privately to a local PostgreSQL test control database.
 python -m pytest ground_station/tests
 python scripts/check_repository.py
 ```
 
-For the complete networking suite, set `AEGIS_PROTOCOL_BINARY` to the built
-`simulator/aegis-protocol` and `AEGIS_SIMULATOR_BINARY` to the built
-`simulator/aegis-simulator` before pytest. Without them, executable integration
-cases explicitly skip. Set `AEGIS_TEST_DATABASE_URL` to a local
-`postgresql+psycopg` URL with an `aegis_test_…` database name and a role permitted
-to create disposable databases. Tests create unique databases, migrate them and
-drop only those databases; never point tests at the development database.
-The source of truth for environment names is the integration workflow.
+The test URL must use the `postgresql+psycopg` scheme, a database named
+`aegis_test_...`, and a role allowed to create/drop disposable databases. Use a
+private environment or local launcher, not a committed URL or a shell command
+containing the real password. Tests create unique databases, migrate them, and
+remove only those fixtures. Never point the suite at development data. The
+integration workflow shows the variable names with synthetic CI credentials.
+Without the binary/database variables, integration cases explicitly skip; skipped
+cases are not evidence that the pipeline passed.
 
-The suite tests shared schema/parser parity (including duplicate keys, strict
-integer syntax, invalid Unicode/timestamps and unsupported versions), split and
-combined frames, stalled/truncated/oversized messages, handshake authentication,
-boot retirement and restart, independent wire/telemetry sequence counters,
-reconnection, heartbeats and a silent peer. Actual C++ processes continuously
-transmit model snapshots. A delayed listener with a two-sample queue verifies
-bounded overflow and physics determinism against a standalone model replay.
-PostgreSQL tests cover transactional rollback, duplicate/conflicting content,
-durable offsets, boot changes, bounded API queries and migration round trips.
+The suite checks schema parity, split/coalesced frames, malformed input, identities,
+boots, sequence gaps, duplicate conflicts, reconnects, bounded recovery and durable
+storage. Command tests include lost/late ACKs, process crashes, expiry and unknown
+outcomes. Security tests exercise roles, session rotation/revocation, CSRF, exact
+origins, throttles, audit ownership and failure handling.
 
-Run the independent-process demonstrations from [networking](networking.md):
-`scripts/check_telemetry_link.py` verifies memory collection;
-`scripts/check_pipeline.py` verifies PostgreSQL storage and HTTP/API restart.
-Both require an existing C++ binary, and the latter requires running PostgreSQL.
-These short tests do not replace the real-time acceptance and soak profiles below.
-
-Storage recovery coverage includes a real local PostgreSQL connection fault
-injector, collector crash/restart, API restart, simulator/new-boot restart,
-bounded sender overflow and duplicate/decreasing-wire-sequence rejection. It
-closes only the experiment's own proxied connections; it never stops the shared
-database container. The experiment compares generated IDs with durable rows and
-asserts fresh durable recovery within ten seconds. Volatile counters from a
-killed collector are explicitly marked unobservable.
-
-Freshness tests independently exercise a live connection without telemetry,
-expired collector evidence, heartbeat renewal without newer telemetry and a
-graceful disconnect. HTTP checks cover registered spacecraft, health, 404/405/422
-responses, signed-64-bit cursor bounds, timezone-aware inclusive-start/exclusive-end
-history filters and invalid ranges. Retry tests distinguish transient storage
-errors from semantic failures. A failed-handshake regression checks that durable
-offsets are restored before gap counting on a subsequent reconnect.
-
-The explicit long-run acceptance command is `scripts/check_sustained_pipeline.py`;
-see [operation and sampling methodology](networking.md#repeatable-verification).
-Use its `smoke` profile to verify the harness quickly, then `baseline`, `soak`, or
-`both` for real wall-paced runs. Each report compares every complete payload to
-an independent model replay and traverses the durable ledger through HTTP pages.
-The two long profiles may run concurrently in isolated databases; record this
-shared-host contention when interpreting timing/resource measurements.
-
-The CLI test checks exact diagnostic output and rejection of malformed, zero,
-negative, excessive and overflowing inputs. Unit tests cover clock invariants,
-accumulation, reset, and overflow without relying on release-disabled assertions.
-The spacecraft CLI check parses strict JSON, verifies 600 generated samples,
-replays identical seeds, changes the panel calibration seed, compares 1/10 Hz
-physics endpoints, and exercises a complete orbit and eclipse scenario. C++ tests
-cover model equations, energy conservation, bounds, thermal step refinement,
-attitude, mode guards, and rollback on failed model advancement.
-The repository check prevents tracked environments, planning, secrets by filename,
-and build outputs, and validates local Markdown links. It is not a secret-content
-scanner; a content/history scan is also required before publication.
-
-Run `npm ci`, `npm run check`, and `npm run build` in `dashboard/`. The starter has
-no operator behavior yet, so no placeholder component tests claim such coverage.
-CI repeats C++/Python/dashboard checks. Remote CI is unverified until actually run.
-
-For the installed Python checks together, run
-`ground_station/.venv/Scripts/python.exe scripts/run_checks.py` on Windows.
-Add `--dashboard` to include its checks; from a Linux Python environment with the
-tools installed, `--build-dir build/debug` also verifies C++.
-
-## Command verification
-
-The suite includes C++ command-engine cases, durable intent/attempt/lifecycle tests,
-local API authorization/input limits, real C++ ACK-loss/late-ACK/reconnect/boot and
-database-fault cases, plus a real collector-process SIGKILL and an independent
-API/collector/simulator demonstration. Command failure
-injection drops only scoped test frames/connections and uses disposable databases.
-See [Measured results](results.md) for results and clocks/limits.
-
-`scripts/check_command_pipeline.py` is the repeatable command acceptance command;
-local command setup describes operation. It is also exercised by
-enabled pytest and the prepared integration workflow. The separate local operator
-token never appears in command arguments or logs. The simulator launch helper
-strips AEGIS database/operator variables from its child environment.
-
-## Benchmark checks
-
-Profiles: 1 craft at 1 Hz for 10 minutes; 1 at 10 Hz for 30 minutes; 3 at 5 Hz for
-10 minutes; controlled fault/outage runs. Record revision, OS/CPU/memory, dependency
-versions, seed, duration, configuration, raw results, p50/p95/p99, sample counts,
-dropped/rejected counts, and recovery times. Store generated output outside Git;
-publish a small reproducible methodology and selected measured results.
-Do not mix wall-clock stamps from separate processes to compute latency without a
-defined clock basis. Report failed/missed samples alongside latency percentiles.
-The long soak test is manual, not a requirement on every push.
-
-
-## Fault acceptance
-
-The suite includes C++ schedule/model/replay cases and Python threshold, durable
-lifecycle, ordering, restart, real database-outage and independent-process cases.
-Use the existing binary/database
-environment variables above to enable the full suite; a skipped integration test
-is not acceptance evidence. The fault demonstration is also part of enabled pytest.
-See fault operation and [Measured results](results.md).
+## Frontend and real-process checks
 
 ```bash
-python scripts/check_fault_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env --output outputs/fault-check.json
+cd dashboard
+npm run check
+npm test
+npm run build
+npx playwright install chromium --only-shell
+cd ..
+python scripts/check_security_pipeline.py \
+  --binary build/release/simulator/aegis-simulator --env-file .env \
+  --output outputs/security-check
 ```
 
-## Dashboard verification
+Use Linux Node and Chromium for WSL browser checks (`--node /path/to/node` can
+select an external installation). Chromium also needs its system runtime libraries;
+Playwright's `npx playwright install-deps chromium` installs them on a fresh machine
+if you choose to do so. The HTTPS check uses real API/collector/C++ processes and
+random test accounts, exercises all five operations, verifies an incompatible
+rate rejection, restarts the API with a live session, and checks audit/logout.
+It does not mock API responses or reset development data.
 
-Run `npm test` and `npm run check` in `dashboard/` for the component/helper/hook
-suite, lint, TypeScript and formatting. Build before the real-process browser
-check. `ground_station/tests/test_dashboard.py` tests read-only projections,
-WebSocket admission/recovery, coherent boot snapshots and shutdown quiescence.
-Enable the existing PostgreSQL/binary test variables for the complete Python
-suite; skipped integration tests do not count as acceptance.
+The [demo](demo.md) additionally checks physical recovery, unknown commands and
+payload replay. Smaller scripts cover each pipeline boundary:
+`check_telemetry_link.py`, `check_pipeline.py`, `check_command_pipeline.py`,
+`check_fault_pipeline.py`, and `check_failure_matrix.py`. Use their `--help` for
+binary, environment and output options. Long [benchmarks](results.md) are separate
+from regression checks and are not needed for each documentation change.
 
-Dashboard operation contains the Playwright pipeline command.
-It uses real processes and a disposable database, not mocked browser responses.
-See [Measured results](results.md) for the executed checks.
+## Before sharing
 
-## Operator security verification
-
-`ground_station/tests/test_security.py` uses disposable PostgreSQL databases to
-check passwords, secure cookies, rotation/logout, the role matrix with actual
-command admission, CSRF/Origin/Host/body validation, revocation across application
-instances, WebSocket expiry/revocation, expiry at command admission, duplicate
-ownership/atomic audit, persisted throttles and safe database failures. The read-only
-shutdown regression remains unchanged. Historical unauthenticated fixtures explicitly
-select the legacy test factory; normal deployment is secured by default.
-
-Frontend tests add session recovery/expiry, unavailable recovery, login/logout,
-observer controls, duplicate-click suppression and replay of the same intent after
-a lost response. `scripts/check_security_pipeline.py` is the actual HTTPS browser/C++
-acceptance command; operator setup documents it. It uses random
-test accounts, an owned certificate/database and all five real operations, including
-an incompatible-rate rejection. It restarts the API with a live session and checks
-ingestion after logout. API responses are not mocked.
-
-Dependency checks use `npm audit` and the locked Python inventory with
-`pip-audit --require-hashes --disable-pip -r ground_station/requirements-dev.lock`.
-Keep audit tools in a separate tooling venv. Reports/screenshots stay ignored.
-A clean advisory scan is not proof that the application has no vulnerabilities.
+`check_repository.py` checks tracked-file boundaries and local Markdown links.
+It does not scan secret contents; review the entire Git history and built browser
+assets too. Run `npm audit` in `dashboard/` and audit the locked Python inventory
+with `pip-audit --require-hashes --disable-pip -r ground_station/requirements-dev.lock`
+from a separate tooling environment. Clean advisory reports do not prove security.
+Generated reports, videos, credentials and build/dependency directories stay ignored.
+CI is configured, but remote execution remains unverified until actually run.

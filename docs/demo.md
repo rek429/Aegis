@@ -7,8 +7,10 @@ accounts, telemetry, or the normal database volume.
 
 ## Run it
 
-Complete setup, build the dashboard and simulator, and leave
+Complete [setup](../README.md#run-it-locally), build the dashboard and simulator, and leave
 PostgreSQL running. Use Python, Node, and Chromium in the same Linux/WSL environment.
+Install the browser from `dashboard/` with `npx playwright install chromium --only-shell`.
+Chromium also needs its Linux runtime libraries; see [testing](testing.md).
 From the root with the project Python environment active:
 
 ```bash

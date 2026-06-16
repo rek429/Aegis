@@ -1,8 +1,8 @@
 # Local test and benchmark results
 
 These are observations from a local WSL2 laptop setup, not flight qualification
-or guarantees for other machines. See setup for tool versions,
-[testing](testing.md) for repeatable checks and benchmark methodology
+or guarantees for other machines. See [setup](../README.md#run-it-locally) for tool versions,
+[testing](testing.md) for repeatable checks and the measurement notes below
 for measurement boundaries.
 
 ## Tests
@@ -39,7 +39,9 @@ Every stored payload matched a separate deterministic replay. Command samples
 occupied the initial active part of each workload; 100 observations do not imply
 a statistical guarantee. The two-second dashboard cadence is separate from
 command application latency. Coverage was 91.29% C++ lines, 92.53% Python statements
-and 82.14% Python branches within the scope in coverage.
+and 82.14% Python branches within the production-library scope: C++ library sources/instrumented headers
+without CLI entrypoints, and Python package modules without empty initializers or
+CLI entrypoints. Tests and third-party code were excluded.
 
 WSL's adjusted clock failed independent host comparisons. The passing runs used
 raw monotonic pacing and ingestion timing, plus native Windows browser timing.
@@ -68,3 +70,47 @@ caches, collectable objects and allocator retention, with no reported uncollecta
 objects. That did not establish the complete cause of the RSS slope or prove
 indefinite leak-free operation. No speculative production GC change was made.
 Instrumented memory traces are diagnostic, not performance acceptance data.
+
+
+## Repeating the measurements
+
+Run benchmarks separately from instrumented tests. Build Release, install Linux
+Playwright Chromium as described in [demo](demo.md), and keep PostgreSQL running.
+Use a new output directory for each run:
+
+```bash
+python scripts/benchmark_system.py --profile B \
+  --binary build/release/simulator/aegis-simulator --node /path/to/linux/node \
+  --host-node '/mnt/c/Program Files/nodejs/node.exe' \
+  --docker-samples outputs/database-samples.jsonl \
+  --clock-qualification outputs/clock-samples.jsonl --output outputs/benchmark-B
+```
+
+Use C for three spacecraft, A for a ten-minute 1 Hz baseline, and `smoke` only to
+check the harness. The 100 status commands do not mutate model state, preserving
+independent deterministic payload replay. All stored rows are also checked through
+authenticated cursor history. Raw output remains ignored and includes counters,
+source revision, clock qualification, resource observations and cleanup status.
+
+For WSL, first run `scripts/qualify_clocks.ps1 -OutputPath outputs/clock-samples.jsonl`
+from PowerShell 7 with the correct `-Distribution` and Linux `-PythonPath`. Parse
+that file with `python scripts/clock_qualification.py outputs/clock-samples.jsonl
+--output outputs/clock-report.json`. Three 60–120-second intervals require raw/host
+agreement within 100 ms and independent host counters within 50 ms. A gate must
+come from the current kernel boot and be at most six hours old. Run the 60-second
+`qualification` profile before long workloads. The native resource sampler,
+`scripts/sample_database_resources.ps1`, must run concurrently for the experiment;
+use `-OutputPath outputs/database-samples.jsonl -Seconds 2700` and select
+`-DockerPath` explicitly if it is not on PATH. Pass its output file to
+`--docker-samples`. An independent Windows Node driver times browser commands via
+the bounded Linux browser bridge. Normal Linux-only timing is not a substitute for
+this WSL qualification.
+
+Frame-to-commit starts after a complete frame is read and ends after the durable
+store returns. Browser-to-application includes the actual click, HTTPS and polling
+for verified execution evidence; it is distinct from two-second DOM delivery.
+Quantiles use the lower sorted order statistic at `floor((n-1)*q)`. Long runs reject
+host/raw disagreement over five seconds or observation brackets over 2.5 seconds;
+UTC-derived timing is excluded when its clock diverges. Run memory tracing and
+failure injection separately, and report intentional loss rather than combining
+failure runs with healthy completeness. Only owned test resources are removed.
