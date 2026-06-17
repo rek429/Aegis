@@ -32,7 +32,7 @@ unknown and applied commands. Demo timing is not benchmark evidence.
 | Frame-to-commit p95 | 20.855 ms | 35.690 ms |
 | Browser-to-durable-application p95 | 377.269 ms | 385.908 ms |
 | Combined sampled memory peak | 915.868 MiB | 966.838 MiB |
-| Tested source revision | `452d195` | `69ae88b` |
+| Original tested revision | `452d195` | `69ae88b` |
 
 These November 28 runs had no healthy telemetry gaps, duplicates or sender drops.
 Every stored payload matched a separate deterministic replay. Command samples
@@ -48,8 +48,10 @@ raw monotonic pacing and ingestion timing, plus native Windows browser timing.
 A three-interval gate's worst raw-versus-host subsample error was 20.3 ms against
 100 ms; long-run conservative elapsed-error bounds were 1.936 s and 2.052 s,
 below the five-second limit. UTC-derived latency and earlier adjusted-clock runs
-remain unqualified and are not included as passing results. Earlier reports remain
-in Git history; raw datasets remain local under ignored `outputs/`.
+remain unqualified and are not included as passing results. Original tested revisions and earlier reports are retained in the local
+history backup, outside the publication branch. Raw datasets remain local under
+ignored `outputs/`. The table identifies the original measurements; rewriting
+commit boundaries did not rerun or relabel them.
 
 ## Recovery and limits
 
