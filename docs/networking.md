@@ -1,96 +1,45 @@
-# Telemetry communication and local pipeline
+# Telemetry from simulator to dashboard
 
-The simulator streams model-derived telemetry to an independent Python collector.
-The collector authenticates a provisioned local spacecraft, validates framed v1
-messages, and either retains bounded recent memory samples or commits them to
-PostgreSQL. A separate FastAPI process reads durable data. The dashboard remains
-a starter. Default operation remains telemetry-only; see
-[opt-in local simulated commands](architecture.md) for the separate command profile.
+The C++ simulator generates spacecraft readings, sends framed Protocol v1 messages
+over TCP, and reconnects after interruptions. The Python collector validates the
+stream and commits observations to PostgreSQL. FastAPI serves the stored data to
+the React dashboard over authenticated HTTPS. Commands travel back through the
+collector and the same spacecraft connection.
 
-## Build and install
+Start with the [README setup](../README.md#run-it-locally). It builds both services,
+creates ignored configuration, migrates the database, and initializes an account.
+Run one collector, one API/dashboard process and one simulator in separate
+terminals. The telemetry-only `.env` profile leaves commands disabled; the manual
+launch in the README uses the separate opt-in `.env.commands` profile.
 
-Run from the checkout root in WSL. Networking targets Linux/POSIX sockets;
-Windows is the editor/browser/Docker host.
+## Configuration and observing the stream
 
-```bash
-sudo apt-get install --no-install-recommends g++ cmake ninja-build libgtest-dev clang-format nlohmann-json3-dev python3-venv
-cmake --preset debug -B build/debug
-cmake --build build/debug --parallel 2
-python3 -m venv ~/.venvs/aegis
-python -m pip install --require-hashes -r ground_station/requirements-dev.lock
-python -m pip install -e ground_station
-```
+Environment files contain literal key/value data; they are never executed as shell
+programs. Existing process environment variables take precedence. The generators
+refuse to overwrite files and print no secret values. API, telemetry and PostgreSQL
+ports are configurable. Credentials belong in ignored local files, not arguments.
+The simulator launcher passes only its spacecraft token to the child process.
 
-Use a separate Linux venv; do not reuse the Windows `.venv`. The inspected system
-JSON library is nlohmann-json 3.11.3. The model library still has no JSON, TCP,
-Python or database dependency; framing and transport are separate CMake libraries.
-Python dependency hashes are locked. Upstream license notices remain in dependency
-distributions; no dependency sources were vendored.
+Open the built dashboard at `https://127.0.0.1:8100` and sign in with the account
+you created. Start the simulator before expecting a spacecraft in the selector;
+refresh if you opened the page before its first handshake. The dashboard shows
+latest readings, history, faults and command activity. Its two-second snapshots
+are separate from the simulator's telemetry rate; history provides stored samples
+between snapshots.
 
-## Local configuration
+Authenticated read routes include:
 
-Generate ignored configuration **only if `.env` does not already exist**:
+- `/api/v1/spacecraft/AEGIS-SAT-001/latest`
+- `/api/v1/spacecraft/AEGIS-SAT-001/telemetry?limit=20`
 
-```bash
-python scripts/init_local.py
-```
+Normal use requires HTTPS and an active session. The private command capability
+stays on the server; browser commands use role and CSRF checks. See
+[security](security.md) and the [command lifecycle](architecture.md).
 
-The initializer generates random credentials, prints no secret values and refuses
-to overwrite existing files. Environment files are parsed as literal key/value
-data, not executed as shell programs. Existing process environment variables take
-precedence. `--show-config` still shows only safe host/ports.
-
-For a memory-only collector, use a separate ignored `.env.memory` with spacecraft
-ID/token and no `AEGIS_DATABASE_URL`. With no environment file, those settings can
-instead come directly from process environment variables. Defaults bind to loopback.
-
-## Minimum PostgreSQL and HTTP pipeline
-
-Compose uses the inspected PostgreSQL 17.11 image pinned by digest, host port 55440,
-a project-owned volume, 512 MiB and one CPU. From Windows PowerShell at the root:
-
-```powershell
-docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait postgres
-```
-
-Migrate explicitly from WSL:
-
-```bash
-python -m aegis_ground --migrate --env-file .env
-```
-
-Run the collector and API in **separate** WSL terminals:
-
-```bash
-python -m aegis_ground --collect --env-file .env
-```
-
-```bash
-python -m aegis_ground --api --env-file .env --tls-cert .local/tls/cert.pem --tls-key .local/tls/key.pem
-```
-
-Run the simulator in a third terminal:
-
-```bash
-python scripts/run_simulator.py --binary build/debug/simulator/aegis-simulator --env-file .env -- --samples 20 --telemetry-hz 10
-```
-
-The helper passes credentials through the child environment, never command-line
-arguments, and derives host/port from the file. The underlying command is
-`aegis-simulator --stream`; `--stream --help` lists options. Samples 0 (the default)
-streams until interrupted. Reporting rate must be compatible with the configured
-physics step; use a simulation config file for rates incompatible with 0.1 s.
-
-Read [latest telemetry](http://127.0.0.1:8100/api/v1/spacecraft/AEGIS-SAT-001/latest),
-[history](http://127.0.0.1:8100/api/v1/spacecraft/AEGIS-SAT-001/telemetry?limit=20),
-or [API documentation](http://127.0.0.1:8100/docs) while the API is running.
-Liveness and database/schema readiness are separate endpoints. Startup does not
-automatically create or reset database tables/volumes.
-
-For memory mode, run only collector and simulator with `.env.memory`; no database
-or API is needed. Collector diagnostics identify memory/PostgreSQL storage and
-include received sequence, battery and temperature. A memory-mode saved count
-does not claim persistence; recent retained samples are capped at 128.
+An optional memory-only collector retains at most 128 recent samples without
+claiming persistence. Use a separate ignored `.env.memory` with identity/token
+and no database URL, then run only collector and simulator. The dashboard/API
+requires PostgreSQL. Database startup never automatically migrates or resets data.
 
 ## Transport and failure boundaries
 
@@ -146,7 +95,8 @@ Historical queries accept timezone-aware `start` (inclusive) and `end`
 combined. Limits are 1..500; cursors are positive signed 64-bit IDs. Invalid
 identities, bounds, naive timestamps and reversed/empty time ranges return 422;
 unknown spacecraft/detail/latest returns 404. Empty history returns a bounded
-empty page. Unsupported writes are rejected; no write routes were added.
+empty page. These are read routes; command submission and alert acknowledgment
+use separate guarded endpoints.
 
 Apply the additive `0002_freshness` migration explicitly when upgrading from the
 initial pipeline. It preserves existing telemetry. Connection-state writes are
@@ -179,7 +129,7 @@ control-frame history and counters do not. Failed database handshakes do not
 create cached streams or evict valid history; successful reconnects merge durable
 offsets before accepting fresh sequence numbers.
 
-## Actual handshake security
+## Spacecraft authentication
 
 The collector compares a provisioned per-spacecraft random bearer token using
 constant-time comparison, and validates the declared identity against its
@@ -194,95 +144,46 @@ Both interfaces remain restricted to trusted loopback access. Local hostile
 processes/privileged users are outside this development trust boundary. Existing
 16 KiB frame, 16-connection, cache, socket, queue and deadline limits remain in
 place. Do not expose this transport remotely as if it provided cryptographic peer
-authentication. Operator sessions protect the HTTPS API separately; this TCP transport is
-not designed for untrusted remote networks.
+authentication. Operator sessions protect the HTTPS API separately; this TCP
+transport is not designed for untrusted remote networks.
 
 Only local `postgresql+psycopg` URLs scoped to `aegis` or guarded `aegis_test_…`
 databases are accepted. The pool has two connections/no overflow with bounded
-connect/acquisition/statement/lock waits. The default read-only API binds to loopback,
-bounds requests/concurrency, sanitizes database errors and has no wildcard CORS.
-Explicit opt-in adds [guarded command endpoints](architecture.md) with a separate
-operator token and Origin checks. Operator sessions, roles, session CSRF controls,
-retention and the integrated dashboard remain future work. This is a trusted local development
-transport, not encrypted remote spacecraft communication.
+connect/acquisition/statement/lock waits. The API binds to loopback, bounds requests
+and concurrency, sanitizes database errors and has no wildcard CORS. HTTPS
+sessions, roles and CSRF checks protect application
+access. Explicit opt-in adds [command execution](architecture.md); automatic
+storage retention is not implemented. The separate spacecraft TCP connection
+remains trusted-local transport, not encrypted remote communication.
 
-## Repeatable verification
+## Check the pipeline
 
-Independent sender and memory collector, comparing 20 readings to a model replay:
+For the normal authenticated application, install the browser as described in
+[testing](testing.md), keep PostgreSQL running, and use a new output directory:
+
+```bash
+python scripts/check_security_pipeline.py \
+  --binary build/release/simulator/aegis-simulator --env-file .env \
+  --output outputs/security-check
+```
+
+This uses independent API, collector, simulator and browser processes with generated
+accounts in an owned disposable database. It verifies real commands, roles,
+session recovery across API restart, audit access and logout. The
+[demo](demo.md) also exercises physical fault/recovery and unknown commands.
+
+Smaller checks isolate individual boundaries:
 
 ```bash
 python scripts/check_telemetry_link.py --binary build/debug/simulator/aegis-simulator
-```
-
-All five components using a random disposable database, checking 20 complete
-payloads stored once and preserving state through an API restart:
-
-```bash
 python scripts/check_pipeline.py --binary build/debug/simulator/aegis-simulator --env-file .env
 ```
 
-The latter stops its child processes and drops only its new `aegis_test_…` database.
-The local Compose role has the create/drop permission needed for testing; it is
-not a production role design. Development data/volumes are not reset. This short
-functional check does not establish the separate 600-sample real-time acceptance
-run or performance/soak targets. See [Measured results](results.md).
-
-The sustained harness runs the actual wall-paced 600-sample/1 Hz and
-18,000-sample/10 Hz profiles concurrently in **separate** disposable databases,
-with independent collector/API/simulator processes for each. Use `--profile
-baseline` or `--profile soak` for isolated runs instead of `both`:
-
-```bash
-python scripts/check_sustained_pipeline.py --binary build/release/simulator/aegis-simulator --env-file .env --profile both --output outputs/sustained.json
-```
-
-It generates exactly k=1..N at simulation times k/rate, with no t=0 sample.
-Every durable payload is compared with an independent unpaced model replay, and
-every row is also retrieved through paginated HTTP. Reports distinguish sender
-generation/local writes/drops, collector validation/saves/duplicates/rejections,
-durable IDs and missing IDs. Timings include sampled sink operation latency
-(after validation, not full receipt-to-commit latency), HTTP latest-query latency,
-nominal one-second sampled per-process RSS/CPU, and database size. Sender output
-records queue high-water, sample deadline lateness above 10 ms, and maximum
-observed sample lateness. Late deadlines never change the expected sample count.
-Overall elapsed generation/drain observation includes polling overhead up to one
-poll interval and HTTP time; it is not exact final-sample scheduling latency.
-
-Repeat failure/restart behavior separately:
-
-```bash
-python scripts/check_recovery_pipeline.py --binary build/release/simulator/aegis-simulator --env-file .env --output outputs/recovery.json
-```
-
-This creates a bounded local PostgreSQL proxy for only the disposable experiment.
-It closes those connections and rejects them for 18 seconds; it never stops the
-database container or interrupts development/other test databases. It also
-restarts the API, kills/restarts the collector, starts a new simulator boot and
-injects a repeated actual model payload followed by a decreasing wire sequence.
-It verifies bounded overflow, consistent durable history, no latest-state
-regression, sanitized readiness failure and database-independent liveness.
-The full enabled pytest suite repeats this real-process experiment. The sustained
-profiles remain explicit long-running acceptance commands rather than every-push
-CI jobs. Reports are ignored generated output; existing report files are never
-overwritten.
-
-Completed long profiles are saved independently as `<output-stem>-1hz.json` and
-`<output-stem>-10hz.json` before the combined report is written. Read-only HTTP
-probes retry transport errors at most once and report both failures and retries;
-HTTP error responses are not silently retried. Client keep-alive expiry is shorter
-than the API expiry. A boot-clock versus monotonic discontinuity greater than five
-seconds invalidates a sustained run as guest suspend. UTC versus monotonic
-divergence is recorded rather than treated as suspend, because UTC corrections
-can occur in WSL. Independently sample host uptime/availability when verifying
-continuous host operation across VM pauses. Keep the host available for the full run; aborted runs
-must remain recorded as incomplete rather than counted as passing evidence.
-HTTP transport counters include expected connection refusals during initial API
-readiness polling as well as later transport failures. They do not by themselves
-establish how many failures occurred after readiness; latency samples cover
-post-readiness latest queries. Interpret those counters alongside the durable
-telemetry ledger and report this measurement boundary.
-
-Normal API reads now require local HTTPS operator sessions. Follow [operator setup](security.md) before launching the API; the simulator/collector remain independent of browser login.
+The first compares memory-collected readings with model replay. The second checks
+PostgreSQL persistence and HTTP recovery using an explicit legacy test API in its
+own `aegis_test_` database. That compatibility mode is not normal operator access.
+Both scripts clean up only their own resources; development data is preserved.
+Short functional checks do not replace [qualified benchmarks](results.md).
 
 ## Independently provisioned spacecraft
 

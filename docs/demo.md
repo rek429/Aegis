@@ -28,6 +28,9 @@ The browser signs in with a generated operator account before the simulator
 starts. It then follows simulator time, so startup speed does not skip the first
 fault. Passwords go through stdin, not command arguments or Vite variables.
 The test certificate exception is scoped to that browser/client only.
+Git is optional: a clone records its starting revision in `report.json`; a ZIP
+download or unavailable Git records `source_revision: null` and still runs the
+same checks. This field is provenance, not a substitute for replay validation.
 
 ## What happens
 

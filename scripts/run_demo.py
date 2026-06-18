@@ -28,6 +28,24 @@ from aegis_ground.storage import (
 from check_pipeline import ROOT, free_port, stop
 
 
+def source_revision() -> str | None:
+    """Read optional checkout metadata without requiring Git for the walkthrough."""
+    try:
+        if not (ROOT / ".git").exists():
+            return None
+        result = subprocess.run(
+            ["git", "--git-dir", str(ROOT / ".git"), "rev-parse", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (result.stdout.strip() or None) if result.returncode == 0 else None
+
+
 async def run(args):
     if args.output.exists():
         raise ValueError("choose_a_new_output_directory")
@@ -60,7 +78,11 @@ async def run(args):
         AEGIS_SPACECRAFT_TOKEN=token,
     )
     created = False
-    report = {"accepted": False, "purpose": "walkthrough, not a performance benchmark"}
+    report = {
+        "accepted": False,
+        "purpose": "walkthrough, not a performance benchmark",
+        "source_revision": source_revision(),
+    }
 
     async def spawn(label, *command, browser=False, native=False):
         child_env = (
@@ -273,9 +295,6 @@ async def run(args):
                     for row in faults
                 ),
                 video_requested=args.record,
-                source_revision=subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"], text=True
-                ).strip(),
             )
     finally:
         for child in reversed(children):

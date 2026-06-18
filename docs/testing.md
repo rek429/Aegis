@@ -2,7 +2,7 @@
 
 Build the [local setup](../README.md#run-it-locally) first. The simulator and Python
 services run in Linux/WSL; keep their environment separate from Windows tooling.
-The full local suite has 80 C++ tests, 228 Python tests and 15 frontend tests.
+The full local suite has 80 C++ tests, 234 Python tests and 15 frontend tests.
 [Results](results.md) records the measured scope and limitations.
 
 ## C++
@@ -95,3 +95,15 @@ with `pip-audit --require-hashes --disable-pip -r ground_station/requirements-de
 from a separate tooling environment. Clean advisory reports do not prove security.
 Generated reports, videos, credentials and build/dependency directories stay ignored.
 CI is configured, but remote execution remains unverified until actually run.
+
+
+## Common setup problems
+
+| What you see | What to check |
+|---|---|
+| `No module named aegis_ground` | Activate the project Python environment in that terminal and install the package from the root. |
+| Database connection refused | Start the existing Compose PostgreSQL service and check the port in your local environment files; keep its volume. |
+| Certificate or origin error | Use the exact configured HTTPS hostname and matching certificate. Do not disable verification globally. |
+| No spacecraft listed | Start the collector, then simulator; refresh the dashboard after the first connection. |
+| Command controls unavailable | Sign in as operator/admin and opt in with both `.env.commands` and simulator `--enable-commands`. |
+| Demo output already exists | Choose a new `--output` directory; previous evidence is never overwritten. |

@@ -13,7 +13,7 @@ readings; the dashboard doesn't invent them. [More screenshots and the demo](doc
 ## What it does
 
 - Models battery power, solar generation, temperature, circular orbit, and
-  operating modes with repeatable fixed steps; reports a held quaternion attitude.
+  operating modes with repeatable fixed steps; reports a fixed attitude quaternion.
 - Sends versioned JSON over length-prefixed TCP, with validation in both languages,
   spacecraft identities, boot tracking, reconnects, and bounded queues.
 - Stores telemetry and command history in PostgreSQL, with duplicate detection
@@ -56,6 +56,13 @@ Ubuntu 26.04/WSL2, GCC 15.2, Python 3.14.4, Node 24.21.0, and PostgreSQL 17.11.
 You need a C++20 compiler, CMake 3.25+, Python 3.12+, Node 24.15+ in the 24 series,
 and Docker with Compose. Other Linux configurations need their own verification.
 
+On Ubuntu, the build also needs Ninja, nlohmann/json, GoogleTest, Python venv
+support and OpenSSL. Check installed versions first; the usual package names are
+`g++ cmake ninja-build libgtest-dev nlohmann-json3-dev python3-venv openssl`.
+Keep Linux and Windows virtual environments, node_modules and build outputs separate.
+An external Linux build directory is faster for a Windows-mounted checkout;
+use its path consistently with the later `--binary` argument.
+
 From the repository root in Bash, install the locked dependencies and build:
 
 ```bash
@@ -71,13 +78,6 @@ npm run build
 cd ..
 ```
 
-On Ubuntu, the build also needs Ninja, nlohmann/json, GoogleTest, Python venv
-support and OpenSSL. Check installed versions first; the usual package names are
-`g++ cmake ninja-build libgtest-dev nlohmann-json3-dev python3-venv openssl`.
-Keep Linux and Windows virtual environments, node_modules and build outputs separate.
-An external Linux build directory is faster for a Windows-mounted checkout;
-use its path consistently with the later `--binary` argument.
-
 For a new checkout, generate local credentials and initialize the database:
 
 ```bash
@@ -88,7 +88,8 @@ python -m aegis_ground --migrate --env-file .env.commands
 python -m aegis_ground --init-admin --username my_admin --env-file .env.commands
 ```
 
-The last command prompts privately for a new password; there is no default login.
+Replace `my_admin` with your chosen username. The last command prompts privately
+for its password; there is no default login.
 Reuse existing environment files, accounts and volumes. The generators refuse
 to overwrite files. If 55440 is unavailable, use `--postgres-port 56540` when
 creating `.env`; keep both database port values and any command profile consistent.
@@ -112,7 +113,9 @@ python scripts/run_simulator.py --binary build/release/simulator/aegis-simulator
   --env-file .env.commands -- --telemetry-hz 5 --enable-commands
 ```
 
-Open **https://127.0.0.1:8100** and sign in. Verify your local certificate first;
+Open **https://127.0.0.1:8100** and sign in with the account you created. If you
+opened the page before the simulator connected, refresh to load the spacecraft.
+Verify your local certificate first;
 use the exact configured hostname. Database, API, and telemetry ports are
 configurable. The default database port is 55440, not a required personal-machine
 setting. Stop the three processes with Ctrl+C. Stop PostgreSQL with
@@ -137,7 +140,7 @@ Use `--headed` to watch it locally. It does not reset your development database.
 
 ## Tests and measured results
 
-The final local suite passed 80 C++ tests, 228 Python tests, and 15 frontend tests.
+The final local suite passed 80 C++ tests, 234 Python tests, and 15 frontend tests.
 Debug, Release, ASan/UBSan, database, cross-language, and real-browser checks are
 covered separately. [Running the checks](docs/testing.md).
 
