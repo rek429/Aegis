@@ -11,7 +11,9 @@ The November 30, 2026 suite passed 80 C++ tests in each of Debug, Release and
 ASan/UBSan, 228 Python tests including PostgreSQL and C++ integration, and 15
 frontend tests. Frontend lint, formatting, TypeScript and production builds passed
 on Windows and in a fresh Linux installation. Ruff, mypy and C++ formatting passed.
-One Starlette TestClient/httpx future-compatibility warning remains.
+That run emitted a Starlette TestClient compatibility warning. The developer lock
+now includes the supported HTTPX2 test client; the existing HTTPX client used by
+the other tests and integration scripts remains pinned separately.
 
 A fresh installation exercised migrations, hidden-input administrator creation,
 HTTPS login, the built dashboard and actual simulator telemetry. The HTTPS browser
