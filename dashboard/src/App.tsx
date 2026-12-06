@@ -5,6 +5,8 @@ import { useMission } from './useMission'
 import './App.css'
 import CommandPanel from './CommandPanel'
 import Administration from './Administration'
+import Spacecraft from './Spacecraft'
+import type { Fleet, Profile } from './Spacecraft'
 import { useOperator } from './session'
 const Chart = lazy(() => import('./Chart'))
 function Badge({
@@ -54,6 +56,24 @@ export default function App() {
     [operation, setOperation] =
       useState<keyof typeof operations>('request_status')
   const mission = useMission(identity, range)
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  useEffect(() => {
+    const controller = new AbortController()
+    const load = () => {
+      void get<Fleet>('/api/v1/fleet', controller.signal)
+        .then((fleet) => setProfiles(fleet.profiles || []))
+        .catch(() => {})
+    }
+    load()
+    const timer = setInterval(load, 2000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [])
+  const external = profiles.some(
+    (profile) => profile.id === identity && profile.kind === 'external',
+  )
   useEffect(() => {
     const controller = new AbortController()
     const load = () => {
@@ -124,6 +144,7 @@ export default function App() {
             'Telemetry',
             'Faults',
             'Commands',
+            'Spacecraft',
             ...(operator?.role === 'administrator' ? ['Administration'] : []),
           ].map((name, i) => (
             <button
@@ -137,9 +158,9 @@ export default function App() {
           ))}
         </nav>
         <div className="side-footer">
-          <span className="status-dot" /> SOFTWARE SIMULATION
+          <span className="status-dot" /> LOCAL GROUND STATION
           <p>
-            Local spacecraft models
+            Simulation / adapter telemetry
             <br />
             No hardware uplink
           </p>
@@ -172,26 +193,49 @@ export default function App() {
               }}
             >
               <option value="">Select spacecraft</option>
-              {craft.map((c) => (
-                <option key={c.id}>{c.id}</option>
+              {[
+                ...new Set([
+                  ...craft.map((c) => c.id),
+                  ...profiles.map((p) => p.id),
+                ]),
+              ].map((id) => (
+                <option key={id} value={id}>
+                  {profiles.find((p) => p.id === id)?.name || id} · {id}
+                </option>
               ))}
             </select>
           </label>
         </section>
+        {operator?.role === 'administrator' && page !== 'Spacecraft' && (
+          <button
+            className="add-spacecraft"
+            onClick={() => setPage('Spacecraft')}
+          >
+            Add spacecraft
+          </button>
+        )}
+        {page === 'Spacecraft' && (
+          <Spacecraft
+            onSelect={(id) => {
+              setIdentity(id)
+              setPage('Overview')
+            }}
+          />
+        )}
         {(initialError || mission.error) && (
           <div role="alert" className="notice critical">
             Data request unavailable: {initialError || mission.error}. Retained
             values are not current.
           </div>
         )}
-        {!identity && (
+        {!identity && page !== 'Spacecraft' && (
           <div className="panel empty">
             {initialError
               ? 'Ground station unavailable.'
               : 'No spacecraft registered. Start the collector and simulator.'}
           </div>
         )}
-        {identity && (
+        {identity && page !== 'Spacecraft' && (
           <>
             <section
               className="mission-strip"
@@ -265,12 +309,16 @@ export default function App() {
                   <article className="panel orbit-panel">
                     <div className="panel-head">
                       <h2>Orbital state</h2>
-                      <Badge>MODEL TELEMETRY</Badge>
+                      <Badge>
+                        {external ? 'EXTERNAL TELEMETRY' : 'MODEL TELEMETRY'}
+                      </Badge>
                     </div>
                     <div className="orbit-visual" aria-hidden="true">
                       <div className="orbit-ring" />
                       <div className="planet" />
-                      <span className="orbit-label">CIRCULAR ORBIT MODEL</span>
+                      <span className="orbit-label">
+                        {external ? 'ORBIT REFERENCE' : 'CIRCULAR ORBIT MODEL'}
+                      </span>
                     </div>
                     <div className="orbit-values">
                       <Metric
@@ -514,7 +562,13 @@ export default function App() {
                       : 'READ ONLY'}
                   </Badge>
                 </div>
-                {page === 'Commands' && (
+                {external && (
+                  <p className="notice">
+                    External spacecraft are telemetry-only. Command execution is
+                    disabled.
+                  </p>
+                )}
+                {page === 'Commands' && !external && (
                   <div className="command-design">
                     <label>
                       Supported operation

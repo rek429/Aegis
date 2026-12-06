@@ -37,7 +37,9 @@ function setup(list: unknown[] = [{ id: 'SAT' }]) {
           JSON.stringify(
             path === '/api/v1/spacecraft'
               ? list
-              : { items: [], next_before_id: null },
+              : path === '/api/v1/fleet'
+                ? { controller_online: false, capacity: 8, profiles: [] }
+                : { items: [], next_before_id: null },
           ),
           { status: 200 },
         ),
@@ -50,6 +52,20 @@ it('shows an honest empty registration state', async () => {
   expect(
     await screen.findByText(/No spacecraft registered/),
   ).toBeInTheDocument()
+})
+it('keeps selected-spacecraft status off the management page', async () => {
+  setup()
+  const view = render(<App />)
+  await waitFor(() => expect(Socket.all.length).toBe(1))
+  expect(view.container.querySelector('.mission-strip')).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Spacecraft$/ }))
+  expect(
+    await screen.findByRole('heading', { name: 'Your spacecraft' }),
+  ).toBeInTheDocument()
+  expect(view.container.querySelector('.mission-strip')).toBeNull()
+  expect(
+    screen.queryByText(/Live connection interrupted or connecting/),
+  ).not.toBeInTheDocument()
 })
 it('shows backend errors rather than fake readings', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')))

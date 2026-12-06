@@ -209,12 +209,12 @@ def test_ready_requires_new_boot_and_preserves_identity(tmp_path, monkeypatch):
 
     def advance(_):
         if (run / "ready.json").exists():
-            assert len(commands) == 3
+            assert len(commands) == 4
             (run / "stop").touch()
 
     monkeypatch.setattr(desktop.time, "sleep", advance)
     desktop.supervise(tmp_path / "binary", run)
-    assert len(cleaned) == 3
+    assert len(cleaned) == 4
     assert "--enable-commands" in commands[-1]
     assert (run / "simulator.conf").read_text() == "spacecraft_id=MY-SAT\n"
     assert not (run / "ready.json").exists()

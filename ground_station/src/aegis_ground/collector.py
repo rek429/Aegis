@@ -8,7 +8,7 @@ import socket
 import time
 import uuid
 from collections import Counter, OrderedDict, deque
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -122,6 +122,8 @@ class Collector:
         emit: Callable[[Message], None] | None = None,
         command_store: CommandStore | None = None,
         health_store: Any = None,
+        authenticator: Callable[[str, str], Awaitable[tuple[bool, bool] | None]]
+        | None = None,
     ) -> None:
         if not 1 <= len(tokens) <= 16 or not 1 <= connection_limit <= 16:
             raise ValueError("invalid_collector_limits")
@@ -141,6 +143,7 @@ class Collector:
         self.emit = emit
         self.command_store = command_store
         self.health_store = health_store
+        self.authenticator = authenticator
         self._health_task: asyncio.Task[None] | None = None
         self._maintenance_task: asyncio.Task[None] | None = None
         self.boot_id = str(uuid.uuid4())
@@ -182,7 +185,7 @@ class Collector:
     async def _maintain_health(self) -> None:
         while True:
             try:
-                await self.health_store.maintain(list(self.tokens))
+                await self.health_store.maintain(list(self.histories))
             except Exception:
                 self.metrics["health_maintenance_failures"] += 1
                 self.event("health_storage_unavailable")
@@ -334,13 +337,28 @@ class Collector:
             identity = hello["spacecraft_id"]
             assert identity is not None
             expected = self.tokens.get(identity)
-            if expected is None or not hmac.compare_digest(
-                expected, hello["payload"]["token"]
-            ):
+            decision = None
+            if self.authenticator is not None:
+                async with asyncio.timeout(self.timeout):
+                    decision = await self.authenticator(
+                        identity, hello["payload"]["token"]
+                    )
+            authenticated, commands_allowed = (
+                decision
+                if decision is not None
+                else (
+                    expected is not None
+                    and hmac.compare_digest(expected, hello["payload"]["token"]),
+                    True,
+                )
+            )
+            if not authenticated:
                 raise ProtocolError("unauthorized")
             if identity in self.active:
                 raise ProtocolError("busy")
-            history = self.histories[identity]
+            if identity not in self.histories and len(self.histories) >= 16:
+                raise ProtocolError("identity_limit")
+            history = self.histories.setdefault(identity, OrderedDict())
             boot = hello["boot_id"]
             if history and boot in history and boot != next(reversed(history)):
                 raise ProtocolError("retired_boot")
@@ -373,6 +391,7 @@ class Collector:
             await self._touch(identity, boot)
             command_capable = (
                 self.command_store is not None
+                and commands_allowed
                 and "commands-v1" in hello["payload"]["capabilities"]
             )
             capabilities = ["telemetry-v1", "heartbeat-v1"]

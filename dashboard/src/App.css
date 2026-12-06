@@ -1,0 +1,31 @@
+.fleet-page {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+.fleet-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.fleet-form .notice {
+  grid-column: 1 / -1;
+}
+.fleet-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line, #334155);
+}
+.fleet-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.add-spacecraft {
+  margin-bottom: 1rem;
+}

@@ -2,7 +2,7 @@
 
 A personal C++ and Python project for simulating a spacecraft, collecting its
 telemetry, and sending commands from a web dashboard. It runs locally and does
-not connect to real satellites.
+not connect directly to real satellites; external telemetry needs a ground-station adapter.
 
 ![AEGIS dashboard receiving model-generated telemetry](docs/images/overview.png)
 
@@ -19,6 +19,8 @@ readings; the dashboard doesn't invent them. [More screenshots and the demo](doc
 - Stores telemetry and command history in PostgreSQL, with duplicate detection
   and a separate sequence counter for telemetry completeness.
 - Shows live charts, subsystem state, fault evidence, recovery, and command results.
+- Adds simulated spacecraft from the dashboard, or registers telemetry-only
+  connections for a user-provided ground-station adapter.
 - Executes five simulated operations, with distinct applied, rejected, and unknown
   outcomes. A successful socket write is not treated as successful execution.
 - Uses local HTTPS sessions, Argon2id passwords, CSRF protection, and three operator roles.
@@ -177,10 +179,39 @@ screenshots and a silent browser recording under the ignored output directory.
 Use `--headed` to watch it locally. It does not reset your development database.
 [Demo steps, screenshots, and narration](docs/demo.md).
 
+## Add your own spacecraft
+
+Sign in as an administrator and choose **Add spacecraft**. For a simulated
+satellite, enter its name, unique ID, starting battery, temperature, altitude and
+mode, then press **Start**. It runs the existing C++ models through the same TCP,
+database and dashboard pipeline. **Stop** ends that process without deleting its
+telemetry. The original demonstration satellite remains available.
+
+Choose **External telemetry** to register your own spacecraft's data source.
+Save the one-time adapter credential privately. Your local ground-station adapter
+must translate actual readings to [AEGIS Protocol v1](docs/protocol.md#external-telemetry-adapters);
+AEGIS does not connect directly to radio hardware or verify the physical source.
+External spacecraft cannot receive commands from AEGIS.
+
+The Windows launcher starts the simulation controller automatically. For a manual
+Linux session, run this in another terminal from the repository root:
+
+```bash
+python -m aegis_ground.fleet_worker --env-file .env.commands \
+  --binary build/release/simulator/aegis-simulator --output .local/fleet
+```
+
+There are up to eight additional profiles. Names and starting parameters are
+fixed after creation in this first version; profile removal and credential
+rotation are not implemented. Requested simulations resume when the launcher is
+reopened. Process status and telemetry freshness are shown separately; a running
+process alone does not prove that data is arriving. A crashed simulation needs
+an explicit **Start** to retry.
+
 ## Tests and measured results
 
-Local checks passed 80 C++ tests, 234 ground-station tests, 12 launcher checks,
-and 15 frontend tests.
+Local checks passed 80 C++ tests, 268 ground-station tests, 12 launcher checks,
+and 20 frontend tests.
 Debug, Release, ASan/UBSan, database, cross-language, and real-browser checks are
 covered separately. [Running the checks](docs/testing.md).
 

@@ -257,6 +257,19 @@ def supervise(binary, run):
         )
         if not wait_for(api_ready, "HTTPS (check certificate validity and hostname)"):
             return
+        start(
+            "fleet",
+            [
+                sys.executable,
+                "-m",
+                "aegis_ground.fleet_worker",
+                *profile,
+                "--binary",
+                str(binary),
+                "--output",
+                str(run / "fleet"),
+            ],
+        )
         command = [
             sys.executable,
             "scripts/run_simulator.py",
