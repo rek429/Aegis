@@ -88,6 +88,9 @@ async def run_collector(
     collector.sink = sink
     if database is not None:
         collector.health_store = HealthStore(database)
+        from aegis_ground.fleet import FleetStore
+
+        collector.authenticator = FleetStore(database).authenticate
     if controls:
         assert database is not None
         collector.command_store = CommandStore(database, collector.protocol)

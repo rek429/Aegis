@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from aegis_ground.fleet_schema import profiles
 from aegis_ground.protocol import Message, Protocol, ProtocolError, canonical_digest
 from aegis_ground.storage import (
     Database,
@@ -177,6 +178,11 @@ class CommandStore:
 
         async def operation() -> Message:
             async with self.database.engine.begin() as connection:
+                kind = await connection.scalar(
+                    select(profiles.c.kind).where(profiles.c.id == identity)
+                )
+                if kind == "external":
+                    raise CommandError("external_spacecraft_telemetry_only", 403)
                 actor = None
                 if operator_session is not None:
                     from fastapi import HTTPException
@@ -410,6 +416,11 @@ class CommandStore:
 
         async def operation() -> Message | None:
             async with self.database.engine.begin() as connection:
+                kind = await connection.scalar(
+                    select(profiles.c.kind).where(profiles.c.id == identity)
+                )
+                if kind == "external":
+                    return None
                 now = await lock(connection)
                 previous = (
                     (

@@ -29,6 +29,8 @@ def create_app(
     dashboard_dir: FilePath | None = None,
     operator_origin: str | None = "https://127.0.0.1:8100",
     session_seconds: int = 1800,
+    fleet_secret: str = "",
+    fleet_reserved_id: str = "AEGIS-SAT-001",
 ) -> FastAPI:
     database = Database(url)
 
@@ -51,6 +53,12 @@ def create_app(
         app.add_middleware(OperatorBoundary, store=security, origin=operator_origin)
         app.include_router(
             operator_router(security, schema_dir, command_token is not None)
+        )
+        from aegis_ground.fleet import FleetStore
+        from aegis_ground.fleet import router as fleet_router
+
+        app.include_router(
+            fleet_router(FleetStore(database, fleet_secret, fleet_reserved_id))
         )
     if command_token is not None:
         from aegis_ground.command_api import router

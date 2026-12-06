@@ -2,7 +2,7 @@
 
 Build the [local setup](../README.md#run-it-locally) first. The simulator and Python
 services run in Linux/WSL; keep their environment separate from Windows tooling.
-The full local suite has 80 C++ tests, 234 Python tests and 15 frontend tests.
+The full local suite has 80 C++ tests, 280 Python tests and 20 frontend tests.
 [Results](results.md) records the measured scope and limitations.
 
 ## C++

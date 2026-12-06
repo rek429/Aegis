@@ -134,6 +134,10 @@ def main() -> None:
                         operator_origin=None
                         if args.test_read_api
                         else f"https://{address}:{settings.api_port}",
+                        fleet_secret=values.get("AEGIS_SPACECRAFT_TOKEN", ""),
+                        fleet_reserved_id=values.get(
+                            "AEGIS_SPACECRAFT_ID", "AEGIS-SAT-001"
+                        ),
                     ),
                     host=settings.bind_host,
                     port=settings.api_port,

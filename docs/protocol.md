@@ -7,6 +7,39 @@ Python; [networking](networking.md) documents operation. Command schemas are def
 and validated; negotiated `commands-v1` now enables the bounded command lifecycle
 below. See [local command operation](architecture.md). Default runs remain telemetry-only.
 
+## External telemetry adapters
+
+An administrator can register an **External telemetry** profile on the dashboard's
+Spacecraft page. The generated token is shown once; only its SHA-256 digest is
+stored. Keep the original credential privately in the adapter's local configuration,
+outside Git and browser storage. The profile ID and source type are immutable.
+
+The adapter connects to the existing loopback collector address/port from the
+local environment file (default `127.0.0.1:9100`). It sends a normal v1 `hello`
+using that profile's ID, its token, a fresh sender boot UUID, and `telemetry-v1` /
+`heartbeat-v1` capabilities. Wait for `hello_ack`, then send validated telemetry
+and heartbeat frames and read the collector's responses. Use the four-byte
+big-endian framing and 16 KiB limit described below. Reconnects retain the boot
+identity and sequence evidence; a new sender process gets a new boot identity.
+
+Translate the ground station's units and field names to the existing
+[telemetry schema](../protocols/schemas/telemetry-payload.v1.json), including validity
+flags and UTC timestamps. All required measurements must be available; do not
+invent missing sensor values. The existing wire name `simulation_time_us` is
+used as monotonically increasing mission-elapsed microseconds for an external
+adapter. Keep the telemetry-only sequence separate from the general wire sequence.
+Unsupported measurement sets need a future schema/adapter extension, not silent
+schema relaxation. Current health thresholds were developed for the simulated
+spacecraft and need independent validation for a real vehicle.
+
+This connection may carry live ground-station readings or recorded data. AEGIS
+labels it external telemetry; it cannot establish that a physical satellite
+produced it. No radio driver, remote listener or hardware uplink is installed.
+The local TCP token is not encrypted in transit; use only the trusted local link.
+External profiles never negotiate `commands-v1`, and both command submission and
+collector command claims reject them. Registering a spacecraft does not authorize
+real spacecraft control.
+
 ## Transport and parsing
 
 The simulator connects to a loopback TCP listener. Each frame is four bytes of

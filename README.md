@@ -2,7 +2,7 @@
 
 A personal C++ and Python project for simulating a spacecraft, collecting its
 telemetry, and sending commands from a web dashboard. It runs locally and does
-not connect to real satellites.
+not connect directly to real satellites; external telemetry needs a ground-station adapter.
 
 ![AEGIS dashboard receiving model-generated telemetry](docs/images/overview.png)
 
@@ -19,6 +19,8 @@ readings; the dashboard doesn't invent them. [More screenshots and the demo](doc
 - Stores telemetry and command history in PostgreSQL, with duplicate detection
   and a separate sequence counter for telemetry completeness.
 - Shows live charts, subsystem state, fault evidence, recovery, and command results.
+- Adds simulated spacecraft from the dashboard, or registers telemetry-only
+  connections for a user-provided ground-station adapter.
 - Executes five simulated operations, with distinct applied, rejected, and unknown
   outcomes. A successful socket write is not treated as successful execution.
 - Uses local HTTPS sessions, Argon2id passwords, CSRF protection, and three operator roles.
@@ -122,6 +124,45 @@ setting. Stop the three processes with Ctrl+C. Stop PostgreSQL with
 `docker compose --env-file .env -f infrastructure/compose.yaml stop postgres`;
 keep its volume. API and telemetry ports come from the local environment files.
 
+### Open it from Windows
+
+After the one-time setup above, double-click **[AEGIS.cmd](AEGIS.cmd)** in File
+Explorer. You can also right-click it and create a desktop shortcut. Keep Docker
+Desktop running. The launcher starts PostgreSQL, the WSL collector, HTTPS API and
+simulator, then opens your default browser after new telemetry reaches the database.
+Sign in with your existing account. If no account exists, the first
+interactive launch asks for a username and a password through the existing
+administrator setup command; it never creates a default password.
+This is a launcher for the WSL application,
+not a standalone Windows installation; WSL2 and Docker are still required.
+
+Keep the launcher window open and press **Q** there to stop the collector, API
+and simulator. PostgreSQL stays running and its data is kept. Closing the window
+also triggers cleanup through a watchdog (allow about 25 seconds). A second
+launch refuses to start duplicate services. If you started services manually,
+stop them first. Logs are under the ignored `.local/launcher/` directory; each
+service log is capped at roughly 5 MiB per session. Old session folders can be
+deleted when AEGIS is stopped.
+
+The defaults are the `Ubuntu` WSL distribution, `.venv/bin/python` and
+`build/release/simulator/aegis-simulator`. If your Linux environment or build lives
+elsewhere, create `.local/windows-launcher.json` with your own **Linux** paths:
+
+```json
+{
+  "distro": "Ubuntu",
+  "python": "/home/your-user/aegis-venv/bin/python",
+  "binary": "/home/your-user/aegis-build/simulator/aegis-simulator"
+}
+```
+
+The launcher reuses `.env`, `.env.commands`, your administrator account and the
+certificate/key at `.local/tls/cert.pem` and `.local/tls/key.pem`. It does not
+install dependencies, migrate the database, renew certificates,
+or change Windows certificate trust. Finish those setup steps first. Check the
+certificate fingerprint before accepting a browser exception. Startup failures
+appear in the launcher window; check the session logs for service errors.
+
 ## Try the walkthrough
 
 With PostgreSQL running, a built simulator/dashboard, and Playwright Chromium installed:
@@ -138,9 +179,39 @@ screenshots and a silent browser recording under the ignored output directory.
 Use `--headed` to watch it locally. It does not reset your development database.
 [Demo steps, screenshots, and narration](docs/demo.md).
 
+## Add your own spacecraft
+
+Sign in as an administrator and choose **Add spacecraft**. For a simulated
+satellite, enter its name, unique ID, starting battery, temperature, altitude and
+mode, then press **Start**. It runs the existing C++ models through the same TCP,
+database and dashboard pipeline. **Stop** ends that process without deleting its
+telemetry. The original demonstration satellite remains available.
+
+Choose **External telemetry** to register your own spacecraft's data source.
+Save the one-time adapter credential privately. Your local ground-station adapter
+must translate actual readings to [AEGIS Protocol v1](docs/protocol.md#external-telemetry-adapters);
+AEGIS does not connect directly to radio hardware or verify the physical source.
+External spacecraft cannot receive commands from AEGIS.
+
+The Windows launcher starts the simulation controller automatically. For a manual
+Linux session, run this in another terminal from the repository root:
+
+```bash
+python -m aegis_ground.fleet_worker --env-file .env.commands \
+  --binary build/release/simulator/aegis-simulator --output .local/fleet
+```
+
+There are up to eight additional profiles. Names and starting parameters are
+fixed after creation in this first version; profile removal and credential
+rotation are not implemented. Requested simulations resume when the launcher is
+reopened. Process status and telemetry freshness are shown separately; a running
+process alone does not prove that data is arriving. A crashed simulation needs
+an explicit **Start** to retry.
+
 ## Tests and measured results
 
-The final local suite passed 80 C++ tests, 234 Python tests, and 15 frontend tests.
+Local checks passed 80 C++ tests, 268 ground-station tests, 12 launcher checks,
+and 20 frontend tests.
 Debug, Release, ASan/UBSan, database, cross-language, and real-browser checks are
 covered separately. [Running the checks](docs/testing.md).
 

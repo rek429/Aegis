@@ -12,6 +12,9 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, text
 
+# Register every table on the shared metadata, independent of test import order.
+import aegis_ground.fleet_schema  # noqa: F401
+import aegis_ground.security_schema  # noqa: F401
 from aegis_ground.api import create_app
 from aegis_ground.protocol import ProtocolError
 from aegis_ground.storage import Database, database_url, metadata
